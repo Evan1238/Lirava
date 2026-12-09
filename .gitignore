@@ -1,0 +1,35 @@
+# Built application files
+*.apk
+*.ap_
+*.aab
+*.dex
+
+# Keystores & local signing credentials
+*.jks
+*.keystore
+*.p12
+*.pem
+keystore.properties
+local.properties
+.env
+.env.*
+google-services.json
+
+# Gradle & Kotlin build caches
+.gradle/
+build/
+app/build/
+.kotlin/
+captures/
+
+# IDE metadata
+.idea/
+*.iml
+.navigation/
+.cxx/
+
+# OS files
+.DS_Store
+Thumbs.db
+*~
+*.swp
