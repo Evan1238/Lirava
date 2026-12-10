@@ -105,6 +105,11 @@ const appState = {
   tempLists: {},
   _loadedWebTrackKey: null,
   _lastClientTickSent: 0,
+  _renderedBarArtKey: null,
+  _renderedMpArtKey: null,
+  _renderedFsArtKey: null,
+  _renderedFsLyricsKey: null,
+  _renderedInspectorKey: null,
 };
 
 let wsConn = null;
@@ -366,7 +371,11 @@ function renderTopBar() {
   const cur = pb.currentTrack;
 
   const playBtn = $('btn-play');
-  if (playBtn) playBtn.innerHTML = pb.isPlaying ? ICONS.pauseFill : ICONS.playFill;
+  const nextPlayState = pb.isPlaying ? 'pause' : 'play';
+  if (playBtn && playBtn.dataset.iconState !== nextPlayState) {
+    playBtn.dataset.iconState = nextPlayState;
+    playBtn.innerHTML = pb.isPlaying ? ICONS.pauseFill : ICONS.playFill;
+  }
 
   const shufBtn = $('btn-shuffle');
   if (shufBtn) {
@@ -381,7 +390,11 @@ function renderTopBar() {
     repBtn.title = pb.repeatMode === 'ONE' ? 'Repeat One' : pb.repeatMode === 'ALL' ? 'Repeat All' : 'Repeat Off';
   }
 
-  $('bar-art').innerHTML = cur ? artImgMarkup(cur, 44) : ICONS.note;
+  const barArtKey = cur ? `${cur.id || ''}|${artUrlOf(cur) || ''}` : '__empty__';
+  if (barArtKey !== appState._renderedBarArtKey) {
+    appState._renderedBarArtKey = barArtKey;
+    $('bar-art').innerHTML = cur ? artImgMarkup(cur, 44) : ICONS.note;
+  }
   $('bar-title').textContent = cur ? cur.title : 'Not Playing';
   $('bar-artist').textContent = cur ? `${cur.artist}${cur.album ? ` · ${cur.album}` : ''}` : 'Select a song to listen';
 
@@ -399,8 +412,12 @@ function renderTopBar() {
   const favBtn = $('btn-bar-fav');
   if (favBtn) {
     const liked = isFavorite(cur);
+    const nextFavState = liked ? '1' : '0';
     favBtn.classList.toggle('active', liked);
-    favBtn.innerHTML = liked ? ICONS.heartFill : ICONS.heartOutline;
+    if (favBtn.dataset.iconState !== nextFavState) {
+      favBtn.dataset.iconState = nextFavState;
+      favBtn.innerHTML = liked ? ICONS.heartFill : ICONS.heartOutline;
+    }
   }
 
   const volSlider = $('bar-volume');
@@ -409,8 +426,10 @@ function renderTopBar() {
     updateRangeFill(volSlider, pb.volume ?? 85, 100);
   }
   const muteBtn = $('btn-mute');
-  if (muteBtn) {
-    muteBtn.innerHTML = (pb.volume ?? 85) === 0 ? ICONS.volMuted : ICONS.volHigh;
+  const mutedState = (pb.volume ?? 85) === 0 ? '1' : '0';
+  if (muteBtn && muteBtn.dataset.iconState !== mutedState) {
+    muteBtn.dataset.iconState = mutedState;
+    muteBtn.innerHTML = mutedState === '1' ? ICONS.volMuted : ICONS.volHigh;
   }
 
   const qBtn = $('btn-toggle-queue');
@@ -468,10 +487,19 @@ function renderMiniPlayer() {
 
   const pb = appState.playback;
   const cur = pb.currentTrack;
-  $('mp-cover').innerHTML = cur ? artImgMarkup(cur, 56) : ICONS.note;
+  const mpArtKey = cur ? `${cur.id || ''}|${artUrlOf(cur) || ''}` : '__empty__';
+  if (mpArtKey !== appState._renderedMpArtKey) {
+    appState._renderedMpArtKey = mpArtKey;
+    $('mp-cover').innerHTML = cur ? artImgMarkup(cur, 56) : ICONS.note;
+  }
   $('mp-title').textContent = cur ? cur.title : 'Not Playing';
   $('mp-artist').textContent = cur ? cur.artist : 'Select a track';
-  $('mp-play').innerHTML = pb.isPlaying ? ICONS.pauseFill : ICONS.playFill;
+  const mpPlay = $('mp-play');
+  const nextMpState = pb.isPlaying ? 'pause' : 'play';
+  if (mpPlay && mpPlay.dataset.iconState !== nextMpState) {
+    mpPlay.dataset.iconState = nextMpState;
+    mpPlay.innerHTML = pb.isPlaying ? ICONS.pauseFill : ICONS.playFill;
+  }
 }
 
 function renderInspector() {
@@ -479,6 +507,20 @@ function renderInspector() {
   if (!host) return;
   const pb = appState.playback;
   const q = pb.queue || [];
+  const histSlice = (appState.history || []).slice(0, 40);
+  const lyricsSig = `${appState.lyrics.trackId || ''}|${appState.lyrics.syncKind || ''}|${appState.lyrics.lines.length}`;
+  const inspectorKey = [
+    appState.inspectorTab,
+    pb.currentIndex,
+    q.map((t) => `${t.id}:${artUrlOf(t) || ''}`).join(','),
+    histSlice.map((t) => `${t.id}:${artUrlOf(t) || ''}`).join(','),
+    lyricsSig,
+  ].join('||');
+  if (inspectorKey === appState._renderedInspectorKey) {
+    highlightActiveLyricLine();
+    return;
+  }
+  appState._renderedInspectorKey = inspectorKey;
 
   let bodyHtml = '';
   if (appState.inspectorTab === 'queue') {
@@ -618,17 +660,26 @@ function renderFullscreenPlayer() {
   const pb = appState.playback;
   const cur = pb.currentTrack;
   const art = artUrlOf(cur);
+  const fsArtKey = cur ? `${cur.id || ''}|${art || ''}` : '__empty__';
 
-  sampleArtworkMesh(art, $('fullscreen-lyrics'));
-  const artBg = $('fs-art-bg');
-  if (artBg) artBg.style.backgroundImage = art ? `url("${art}")` : 'none';
-  $('fs-cover').innerHTML = cur ? artImgMarkup(cur, 352, true) : ICONS.note;
+  if (fsArtKey !== appState._renderedFsArtKey) {
+    appState._renderedFsArtKey = fsArtKey;
+    sampleArtworkMesh(art, $('fullscreen-lyrics'));
+    const artBg = $('fs-art-bg');
+    if (artBg) artBg.style.backgroundImage = art ? `url("${art}")` : 'none';
+    $('fs-cover').innerHTML = cur ? artImgMarkup(cur, 352, true) : ICONS.note;
+  }
   $('fs-title').textContent = cur ? cur.title : 'Not Playing';
   $('fs-artist').textContent = cur ? `${cur.artist}${cur.album ? ` · ${cur.album}` : ''}` : 'Select a song to listen';
   $('fs-signal').textContent = cur
     ? (isTrackHiRes(cur) ? 'Hi-Res Lossless' : (isTrackLossless(cur) ? 'Lossless' : codecShort(cur)))
     : (appState.engineMode === 'mpv' ? 'mpv Direct' : 'WebAudio');
-  $('fs-play').innerHTML = pb.isPlaying ? ICONS.pauseFill : ICONS.playFill;
+  const fsPlay = $('fs-play');
+  const nextFsState = pb.isPlaying ? 'pause' : 'play';
+  if (fsPlay && fsPlay.dataset.iconState !== nextFsState) {
+    fsPlay.dataset.iconState = nextFsState;
+    fsPlay.innerHTML = pb.isPlaying ? ICONS.pauseFill : ICONS.playFill;
+  }
   $('fs-shuffle')?.classList.toggle('active', Boolean(pb.shuffle));
   $('fs-repeat')?.classList.toggle('active', pb.repeatMode !== 'OFF');
 
@@ -647,7 +698,9 @@ function renderFullscreenPlayer() {
   }
 
   const box = $('fs-lyrics-box');
-  if (box) {
+  const fsLyricsKey = `${appState.lyrics.trackId || ''}|${appState.lyrics.syncKind || ''}|${appState.lyrics.lines.length}`;
+  if (box && fsLyricsKey !== appState._renderedFsLyricsKey) {
+    appState._renderedFsLyricsKey = fsLyricsKey;
     box.innerHTML = appState.lyrics.syncKind === 'LOADING'
       ? '<div class="am-fs-line active">Loading synced lyrics...</div>'
       : appState.lyrics.lines.length > 0

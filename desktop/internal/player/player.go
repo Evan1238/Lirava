@@ -402,20 +402,33 @@ func (e *Engine) handleIPCMessage(msg map[string]any) {
 		if sec, ok := msg["data"].(float64); ok && sec > 0 {
 			e.mu.Lock()
 			isLiveStream := e.currentIndex >= 0 && e.currentIndex < len(e.queue) && strings.HasPrefix(e.queue[e.currentIndex].ID, "rp:")
-			if isLiveStream {
-				e.durationMs = 0
-			} else {
-				e.durationMs = int64(sec * 1000)
+			var newDur int64
+			if !isLiveStream {
+				newDur = int64(sec * 1000)
+			}
+			prevDur := e.durationMs
+			diff := newDur - prevDur
+			if diff < 0 {
+				diff = -diff
+			}
+			changed := (prevDur == 0 && newDur > 0) || (isLiveStream && prevDur != 0) || (newDur > 0 && diff >= 500)
+			if changed {
+				e.durationMs = newDur
 			}
 			e.mu.Unlock()
-			e.emitState()
+			if changed {
+				e.emitState()
+			}
 		}
 	case "pause":
 		if paused, ok := msg["data"].(bool); ok {
 			e.mu.Lock()
+			changed := e.isPlaying != !paused
 			e.isPlaying = !paused
 			e.mu.Unlock()
-			e.emitState()
+			if changed {
+				e.emitState()
+			}
 		}
 	case "eof-reached":
 		if reached, ok := msg["data"].(bool); ok && reached {
@@ -441,20 +454,27 @@ func (e *Engine) handleIPCMessage(msg map[string]any) {
 				ch = 2
 			}
 			e.mu.Lock()
+			changed := e.mpvMeta.SampleRateHz != sr || e.mpvMeta.Channels != ch || (depth > 0 && e.mpvMeta.BitDepth != depth)
 			e.mpvMeta.SampleRateHz = sr
 			e.mpvMeta.Channels = ch
 			if depth > 0 {
 				e.mpvMeta.BitDepth = depth
 			}
 			e.mu.Unlock()
-			e.emitState()
+			if changed {
+				e.emitState()
+			}
 		}
 	case "audio-bitrate":
 		if br, ok := msg["data"].(float64); ok && br > 0 {
+			kbps := int(br / 1000)
 			e.mu.Lock()
-			e.mpvMeta.BitrateKbps = int(br / 1000)
+			firstReport := e.mpvMeta.BitrateKbps == 0 && kbps > 0
+			e.mpvMeta.BitrateKbps = kbps
 			e.mu.Unlock()
-			e.emitState()
+			if firstReport {
+				e.emitState()
+			}
 		}
 	}
 }

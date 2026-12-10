@@ -14,6 +14,9 @@ static gboolean on_delete_event(GtkWidget *widget, GdkEvent *event, gpointer dat
 }
 
 int main(int argc, char *argv[]) {
+    /* Prevent WebKit2GTK 4.1 Wayland/Intel DMA-BUF black-tile compositing artifacts */
+    g_setenv("WEBKIT_DISABLE_DMABUF_RENDERER", "1", FALSE);
+
     gtk_init(&argc, &argv);
 
     const char *url = (argc > 1 && argv[1][0] != '\0') ? argv[1] : "http://127.0.0.1:48731";
