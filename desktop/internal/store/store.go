@@ -142,6 +142,7 @@ func createDefaultState(syncDir string) StoreData {
 		MusicFolders:  defaultMusicFolders(syncDir),
 		Settings: model.Settings{
 			Theme:            "dark",
+			Language:         "en",
 			PureDirect:       true,
 			Volume:           85,
 			EqEnabled:        false,
@@ -222,6 +223,9 @@ func (s *Store) load() {
 	}
 	if parsed.Settings.Theme != "light" {
 		parsed.Settings.Theme = "dark"
+	}
+	if parsed.Settings.Language != "id" {
+		parsed.Settings.Language = "en"
 	}
 	if parsed.Settings.Volume < 0 || parsed.Settings.Volume > 100 {
 		parsed.Settings.Volume = 85
@@ -635,6 +639,7 @@ func (s *Store) Settings() model.Settings {
 // SettingsPatch specifies optional settings fields to update.
 type SettingsPatch struct {
 	Theme            *string    `json:"theme,omitempty"`
+	Language         *string    `json:"language,omitempty"`
 	PureDirect       *bool      `json:"pureDirect,omitempty"`
 	Volume           *int       `json:"volume,omitempty"`
 	EqEnabled        *bool      `json:"eqEnabled,omitempty"`
@@ -655,6 +660,13 @@ func (s *Store) UpdateSettings(patch SettingsPatch) model.Settings {
 			s.data.Settings.Theme = "light"
 		} else {
 			s.data.Settings.Theme = "dark"
+		}
+	}
+	if patch.Language != nil {
+		if *patch.Language == "id" {
+			s.data.Settings.Language = "id"
+		} else {
+			s.data.Settings.Language = "en"
 		}
 	}
 	if patch.PureDirect != nil {

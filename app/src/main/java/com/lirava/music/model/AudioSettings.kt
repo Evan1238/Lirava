@@ -3,6 +3,12 @@ package com.lirava.music.model
 import androidx.compose.runtime.Immutable
 import com.lirava.music.playback.dsp.EqPreset
 
+enum class AppLanguage(val code: String, val labelEn: String, val labelId: String) {
+    SYSTEM("system", "Follow System", "Ikuti Sistem"),
+    ENGLISH("en", "English", "English"),
+    INDONESIAN("id", "Indonesian", "Bahasa Indonesia"),
+}
+
 enum class ThemeMode(val label: String) {
     SYSTEM("Follow System"),
     DARK("OLED Dark"),
@@ -52,6 +58,7 @@ enum class AutoPlayMode(val label: String, val subtitle: String) {
  */
 @Immutable
 data class AudioSettings(
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val accentStyle: AccentStyle = AccentStyle.MONOCHROME_GLASS,
     val liquidGlassMode: LiquidGlassMode = LiquidGlassMode.FULL,

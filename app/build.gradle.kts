@@ -33,7 +33,7 @@ android {
 
     androidResources {
         noCompress += "ttf"
-        localeFilters += listOf("en")
+        localeFilters += listOf("en", "in", "id")
     }
 
     packaging {

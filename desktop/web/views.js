@@ -12,6 +12,7 @@ import {
 } from '/api.js';
 import { EQ_LABELS, EQ_PRESETS } from '/audio-engine.js';
 import { renderQrSvg } from '/qr.js';
+import { t, getLang } from '/i18n.js';
 
 function playingEqHtml(isPlaying) {
   return `<span class="am-eq-anim ${isPlaying ? '' : 'is-paused'}" aria-hidden="true"><span></span><span></span><span></span></span>`;
@@ -148,9 +149,9 @@ function renderCatalogItemCard(item, registerTrack, isFirstHero = false, eager =
 export function renderTrackTable(tracks, state, { listKey, allowRemoveFromPlaylistId = null, sortState = null } = {}) {
   if (!tracks || tracks.length === 0) {
     return renderStateBox({
-      title: 'No Tracks Found',
-      desc: 'Add a music folder or search the online catalog to start listening.',
-      actionLabel: 'Manage Music Folders',
+      title: t('songs.empty_lib_title'),
+      desc: t('songs.empty_lib_desc'),
+      actionLabel: t('recent.empty_action'),
       actionId: 'btn-empty-folders',
     });
   }
@@ -169,19 +170,19 @@ export function renderTrackTable(tracks, state, { listKey, allowRemoveFromPlayli
           <tr>
             <th style="width:44px;text-align:center;">#</th>
             <th style="width:36%;">
-              ${sortState ? `<button type="button" class="am-sort-btn" data-sort="title">Title${sortArrow('title')}</button>` : 'Title'}
+              ${sortState ? `<button type="button" class="am-sort-btn" data-sort="title">${esc(t('table.title'))}${sortArrow('title')}</button>` : esc(t('table.title'))}
             </th>
             <th style="width:22%;">
-              ${sortState ? `<button type="button" class="am-sort-btn" data-sort="artist">Artist${sortArrow('artist')}</button>` : 'Artist'}
+              ${sortState ? `<button type="button" class="am-sort-btn" data-sort="artist">${esc(t('table.artist'))}${sortArrow('artist')}</button>` : esc(t('table.artist'))}
             </th>
             <th style="width:20%;">
-              ${sortState ? `<button type="button" class="am-sort-btn" data-sort="album">Album${sortArrow('album')}</button>` : 'Album'}
+              ${sortState ? `<button type="button" class="am-sort-btn" data-sort="album">${esc(t('table.album'))}${sortArrow('album')}</button>` : esc(t('table.album'))}
             </th>
             <th style="width:88px;">
-              ${sortState ? `<button type="button" class="am-sort-btn" data-sort="format">Format${sortArrow('format')}</button>` : 'Format'}
+              ${sortState ? `<button type="button" class="am-sort-btn" data-sort="format">${esc(t('table.format'))}${sortArrow('format')}</button>` : esc(t('table.format'))}
             </th>
             <th style="width:68px;text-align:right;">
-              ${sortState ? `<button type="button" class="am-sort-btn" data-sort="duration">Time${sortArrow('duration')}</button>` : 'Time'}
+              ${sortState ? `<button type="button" class="am-sort-btn" data-sort="duration">${esc(t('table.time'))}${sortArrow('duration')}</button>` : esc(t('table.time'))}
             </th>
             <th style="width:76px;text-align:right;"><span class="hidden">Actions</span></th>
           </tr>
@@ -241,19 +242,19 @@ export function renderHomeView(state) {
   const header = `
     <div class="am-view-header">
       <div>
-        <h1 class="am-h1">Home</h1>
+        <h1 class="am-h1">${esc(t('nav.home'))}</h1>
       </div>
     </div>
   `;
 
   if (state.onlineStatus.home === 'loading') {
-    return header + renderLoadingSkeleton('Loading Apple Music Home...');
+    return header + renderLoadingSkeleton(t('home.loading'));
   }
   if (state.onlineStatus.home === 'error' && !state.onlineHome) {
     return header + renderStateBox({
-      title: 'Unable to Load Home Catalog',
+      title: t('home.error_title'),
       desc: state.onlineErrors.home || 'Network request failed while loading online shelves.',
-      actionLabel: 'Retry',
+      actionLabel: t('common.retry'),
       retryTab: 'home',
     });
   }
@@ -281,13 +282,13 @@ export function renderHomeView(state) {
 
   if (pickPool.length > 0) {
     html += `
-      <section class="am-section" aria-label="Top Picks for You">
-        ${shelfHeaderHtml('Top Picks for You', 'shelf-top-picks')}
+      <section class="am-section" aria-label="${esc(t('home.top_picks'))}">
+        ${shelfHeaderHtml(t('home.top_picks'), 'shelf-top-picks')}
         <div class="am-picks-row" id="shelf-top-picks">
           ${pickPool.map((item, idx) => {
             if (item.track) reg(item.track);
             const payload = catalogPayload(item);
-            const eyebrow = item.badge || (item.kind === 'PLAYLIST' ? 'Made for You' : 'Featured Release');
+            const eyebrow = item.badge || (item.kind === 'PLAYLIST' ? t('home.made_for_you') : t('home.featured'));
             return `
               <div class="am-pick-wrap">
                 <div class="am-pick-eyebrow">${esc(eyebrow)}</div>
@@ -314,8 +315,8 @@ export function renderHomeView(state) {
   if (recentTracks.length > 0) {
     state.tempLists.recentHome = recentTracks;
     html += `
-      <section class="am-section" aria-label="Recently Played">
-        ${shelfHeaderHtml('Recently Played', 'shelf-recent-home')}
+      <section class="am-section" aria-label="${esc(t('home.recent'))}">
+        ${shelfHeaderHtml(t('home.recent'), 'shelf-recent-home')}
         <div class="am-shelf" id="shelf-recent-home">
           ${recentTracks.map((tr, i) => `
             <div class="am-album-card">
@@ -338,8 +339,8 @@ export function renderHomeView(state) {
 
   if (localAlbums.length > 0) {
     html += `
-      <section class="am-section" aria-label="From Your Library">
-        ${shelfHeaderHtml('From Your Library', 'shelf-local-albums', `<button type="button" class="am-btn" data-go-tab="albums">See All</button>`)}
+      <section class="am-section" aria-label="${esc(t('home.from_library'))}">
+        ${shelfHeaderHtml(t('home.from_library'), 'shelf-local-albums', `<button type="button" class="am-btn" data-go-tab="albums">${esc(t('common.see_all'))}</button>`)}
         <div class="am-shelf" id="shelf-local-albums">
           ${localAlbums.map((alb, idx) => `
             <div class="am-album-card">
@@ -378,8 +379,8 @@ export function renderHomeView(state) {
     html += `
       <section class="am-section">
         <div class="am-section-top">
-          <h2 class="am-h2" style="margin:0;">Lossless Radio Stations</h2>
-          <button type="button" class="am-btn" data-go-tab="radio">All Stations</button>
+          <h2 class="am-h2" style="margin:0;">${esc(t('home.radio'))}</h2>
+          <button type="button" class="am-btn" data-go-tab="radio">${esc(t('home.all_stations'))}</button>
         </div>
         <div class="am-radio-grid">
           ${radioStations.slice(0, 4).map((st, idx) => {
@@ -402,9 +403,9 @@ export function renderHomeView(state) {
 
   if (pickPool.length === 0 && shelves.length === 0 && recentTracks.length === 0 && localAlbums.length === 0 && radioStations.length === 0) {
     html += renderStateBox({
-      title: 'Your Music Stage Is Ready',
-      desc: 'Add local music folders or browse lossless radio stations to start playing.',
-      actionLabel: 'Browse Radio Stations',
+      title: t('home.ready_title'),
+      desc: t('home.ready_desc'),
+      actionLabel: t('home.browse_radio'),
       actionId: 'btn-empty-radio',
     });
   }
@@ -417,19 +418,19 @@ export function renderNewView(state) {
   const header = `
     <div class="am-view-header">
       <div>
-        <h1 class="am-h1">New</h1>
+        <h1 class="am-h1">${esc(t('nav.new'))}</h1>
       </div>
     </div>
   `;
 
   if (state.onlineStatus.new === 'loading') {
-    return header + renderLoadingSkeleton('Loading new releases and charts...');
+    return header + renderLoadingSkeleton(t('new.loading'));
   }
   if (state.onlineStatus.new === 'error' && !state.onlineNew) {
     return header + renderStateBox({
-      title: 'Unable to Load New Releases',
+      title: t('new.error_title'),
       desc: state.onlineErrors.new || 'Check your internet connection and try again.',
-      actionLabel: 'Retry',
+      actionLabel: t('common.retry'),
       retryTab: 'new',
     });
   }
@@ -450,7 +451,7 @@ export function renderNewView(state) {
             const payload = catalogPayload(b);
             return `
               <button type="button" class="am-editorial-card" data-open-catalog="${payload}">
-                <span class="am-editorial-kicker">${esc(b.badge || 'Featured Release')}</span>
+                <span class="am-editorial-kicker">${esc(b.badge || t('home.featured'))}</span>
                 <span class="am-editorial-title">${esc(b.title)}</span>
                 <span class="am-editorial-sub">${esc(b.subtitle || '')}</span>
                 <div class="am-editorial-media">
@@ -468,8 +469,8 @@ export function renderNewView(state) {
     html += `
       <section class="am-section">
         <div class="am-section-top">
-          <h2 class="am-h2" style="margin:0;">Top Songs</h2>
-          <button type="button" class="am-btn am-btn-primary" data-play-list="newCharts" data-play-idx="0">Play All</button>
+          <h2 class="am-h2" style="margin:0;">${esc(t('new.top_songs'))}</h2>
+          <button type="button" class="am-btn am-btn-primary" data-play-list="newCharts" data-play-idx="0">${esc(t('common.play_all'))}</button>
         </div>
         <div class="am-chart-grid">
           ${charts.slice(0, 12).map((tr, i) => {
@@ -494,7 +495,7 @@ export function renderNewView(state) {
   if (newReleases.length > 0) {
     html += `
       <section class="am-section">
-        <h2 class="am-h2">New Releases</h2>
+        <h2 class="am-h2">${esc(t('new.releases'))}</h2>
         <div class="am-card-grid">
           ${newReleases.map((item, idx) => renderCatalogItemCard(item, reg, false, idx < 6)).join('')}
         </div>
@@ -504,9 +505,9 @@ export function renderNewView(state) {
 
   if (banners.length === 0 && charts.length === 0 && newReleases.length === 0) {
     html += renderStateBox({
-      title: 'No New Releases Available',
-      desc: 'No online releases were returned right now.',
-      actionLabel: 'Retry',
+      title: t('new.empty_title'),
+      desc: t('new.empty_desc'),
+      actionLabel: t('common.retry'),
       retryTab: 'new',
     });
   }
@@ -519,19 +520,19 @@ export function renderRadioView(state) {
   const header = `
     <div class="am-view-header">
       <div>
-        <h1 class="am-h1">Radio</h1>
+        <h1 class="am-h1">${esc(t('nav.radio'))}</h1>
       </div>
     </div>
   `;
 
   if (state.onlineStatus.radio === 'loading') {
-    return header + renderLoadingSkeleton('Connecting to radio stations...');
+    return header + renderLoadingSkeleton(t('radio.loading'));
   }
   if (state.onlineStatus.radio === 'error' && !state.onlineRadio) {
     return header + renderStateBox({
-      title: 'Unable to Load Radio Stations',
+      title: t('radio.error_title'),
       desc: state.onlineErrors.radio || 'Radio feed request failed.',
-      actionLabel: 'Retry',
+      actionLabel: t('common.retry'),
       retryTab: 'radio',
     });
   }
@@ -541,9 +542,9 @@ export function renderRadioView(state) {
 
   if (stations.length === 0) {
     return header + renderStateBox({
-      title: 'No Radio Stations Found',
-      desc: 'Station feeds are currently unavailable.',
-      actionLabel: 'Retry',
+      title: t('radio.empty_title'),
+      desc: t('radio.empty_desc'),
+      actionLabel: t('common.retry'),
       retryTab: 'radio',
     });
   }
@@ -551,7 +552,7 @@ export function renderRadioView(state) {
   return `
     ${header}
     <section class="am-section">
-      <h2 class="am-h2">Live Lossless Broadcasts</h2>
+      <h2 class="am-h2">${esc(t('radio.live_title'))}</h2>
       <div class="am-radio-grid">
         ${stations.map((st, idx) => {
           reg(st);
@@ -577,25 +578,25 @@ export function renderRecentlyAddedView(state) {
   const albums = groupByAlbum(tracks, reg).sort((a, b) => b.dateAddedSec - a.dateAddedSec);
   const nowSec = Math.floor(Date.now() / 1000);
   const buckets = [
-    { label: 'Today', items: albums.filter((a) => nowSec - a.dateAddedSec <= 86400) },
-    { label: 'This Week', items: albums.filter((a) => nowSec - a.dateAddedSec > 86400 && nowSec - a.dateAddedSec <= 7 * 86400) },
-    { label: 'Earlier', items: albums.filter((a) => nowSec - a.dateAddedSec > 7 * 86400) },
+    { label: t('recent.today'), items: albums.filter((a) => nowSec - a.dateAddedSec <= 86400) },
+    { label: t('recent.week'), items: albums.filter((a) => nowSec - a.dateAddedSec > 86400 && nowSec - a.dateAddedSec <= 7 * 86400) },
+    { label: t('recent.earlier'), items: albums.filter((a) => nowSec - a.dateAddedSec > 7 * 86400) },
   ].filter((b) => b.items.length > 0);
 
   return `
     <div class="am-view-header">
       <div>
-        <h1 class="am-h1">Recently Added</h1>
-        <p class="am-view-sub">${albums.length} albums in your local library.</p>
+        <h1 class="am-h1">${esc(t('nav.recent'))}</h1>
+        <p class="am-view-sub">${esc(t('recent.sub', { n: albums.length }))}</p>
       </div>
       <div class="am-btn-row">
-        <button type="button" class="am-btn" id="btn-view-rescan">Rescan Library</button>
+        <button type="button" class="am-btn" id="btn-view-rescan">${esc(t('recent.rescan'))}</button>
       </div>
     </div>
     ${buckets.length === 0 ? renderStateBox({
-      title: 'Your Library Is Empty',
-      desc: 'Add a folder containing FLAC, ALAC, WAV, MP3, M4A, or Opus tracks.',
-      actionLabel: 'Add Music Folder',
+      title: t('recent.empty_title'),
+      desc: t('recent.empty_desc'),
+      actionLabel: t('recent.empty_action'),
       actionId: 'btn-empty-folders',
     }) : buckets.map((bucket) => `
       <section class="am-section">
@@ -627,17 +628,17 @@ export function renderArtistsView(state) {
   const header = `
     <div class="am-view-header">
       <div>
-        <h1 class="am-h1">Artists</h1>
-        <p class="am-view-sub">${artists.length} artists in your local library.</p>
+        <h1 class="am-h1">${esc(t('nav.artists'))}</h1>
+        <p class="am-view-sub">${esc(t('artists.sub', { n: artists.length }))}</p>
       </div>
     </div>
   `;
 
   if (artists.length === 0) {
     return header + renderStateBox({
-      title: 'No Artists Indexed',
-      desc: 'Scan your local music folders to browse by artist.',
-      actionLabel: 'Add Music Folder',
+      title: t('artists.empty_title'),
+      desc: t('artists.empty_desc'),
+      actionLabel: t('recent.empty_action'),
       actionId: 'btn-empty-folders',
     });
   }
@@ -658,7 +659,7 @@ export function renderArtistsView(state) {
             </div>
             <div style="min-width:0;flex:1;">
               <div class="am-card-title">${esc(a.artist)}</div>
-              <div class="am-card-sub">${a.tracks.length} ${a.tracks.length === 1 ? 'song' : 'songs'}</div>
+              <div class="am-card-sub">${a.tracks.length} ${esc(a.tracks.length === 1 ? t('common.song') : t('common.songs'))}</div>
             </div>
           </button>
         `).join('')}
@@ -671,15 +672,15 @@ export function renderArtistsView(state) {
           </div>
           <div class="am-detail-info">
             <h2 class="am-detail-title">${esc(activeArtist.artist)}</h2>
-            <p class="am-detail-meta">${artistAlbums.length} ${artistAlbums.length === 1 ? 'album' : 'albums'} · ${activeArtist.tracks.length} songs · ${fmtTotalDuration(activeArtist.tracks)}</p>
+            <p class="am-detail-meta">${artistAlbums.length} ${esc(artistAlbums.length === 1 ? t('common.album') : t('common.albums'))} · ${activeArtist.tracks.length} ${esc(t('common.songs'))} · ${fmtTotalDuration(activeArtist.tracks)}</p>
             <div class="am-btn-row" style="margin-top:12px;">
-              <button type="button" class="am-btn am-btn-primary" data-play-list="artistTracks" data-play-idx="0">Play All</button>
-              <button type="button" class="am-btn" data-shuffle-list="artistTracks">Shuffle</button>
+              <button type="button" class="am-btn am-btn-primary" data-play-list="artistTracks" data-play-idx="0">${esc(t('common.play_all'))}</button>
+              <button type="button" class="am-btn" data-shuffle-list="artistTracks">${esc(t('common.shuffle'))}</button>
             </div>
           </div>
         </div>
 
-        <h3 class="am-h2" style="font-size:16px;">Albums</h3>
+        <h3 class="am-h2" style="font-size:16px;">${esc(t('nav.albums'))}</h3>
         <div class="am-shelf" style="margin-bottom:24px;">
           ${artistAlbums.map((alb) => `
             <div class="am-album-card">
@@ -690,13 +691,13 @@ export function renderArtistsView(state) {
               </div>
               <button type="button" class="am-card-text-btn" data-open-album="${esc(alb.key)}">
                 <span class="am-card-title">${esc(alb.album)}</span>
-                <span class="am-card-sub">${alb.tracks.length} ${alb.tracks.length === 1 ? 'song' : 'songs'}</span>
+                <span class="am-card-sub">${alb.tracks.length} ${esc(alb.tracks.length === 1 ? t('common.song') : t('common.songs'))}</span>
               </button>
             </div>
           `).join('')}
         </div>
 
-        <h3 class="am-h2" style="font-size:16px;">Songs</h3>
+        <h3 class="am-h2" style="font-size:16px;">${esc(t('nav.songs'))}</h3>
         ${renderTrackTable(activeArtist.tracks, state, { listKey: 'artistTracks' })}
       </div>
     </div>
@@ -721,24 +722,24 @@ export function renderAlbumsView(state) {
   return `
     <div class="am-view-header">
       <div>
-        <h1 class="am-h1">Albums</h1>
-        <p class="am-view-sub">${albums.length} albums in your collection.</p>
+        <h1 class="am-h1">${esc(t('nav.albums'))}</h1>
+        <p class="am-view-sub">${esc(t('albums.sub', { n: albums.length }))}</p>
       </div>
       <div class="am-btn-row">
         <label for="album-filter-input" class="hidden">Filter albums</label>
-        <input type="search" id="album-filter-input" class="am-text-input" style="width:190px;height:30px;" placeholder="Filter albums..." value="${esc(state.albumFilter || '')}" />
+        <input type="search" id="album-filter-input" class="am-text-input" style="width:190px;height:30px;" placeholder="${esc(t('albums.filter_ph'))}" value="${esc(state.albumFilter || '')}" />
         <label for="album-sort-select" class="hidden">Sort albums</label>
         <select id="album-sort-select" class="am-text-input" style="width:160px;height:30px;">
-          <option value="title" ${state.albumSort === 'title' ? 'selected' : ''}>Sort: Title</option>
-          <option value="artist" ${state.albumSort === 'artist' ? 'selected' : ''}>Sort: Artist</option>
-          <option value="recent" ${state.albumSort === 'recent' ? 'selected' : ''}>Sort: Recently Added</option>
+          <option value="title" ${state.albumSort === 'title' ? 'selected' : ''}>${esc(t('albums.sort_title'))}</option>
+          <option value="artist" ${state.albumSort === 'artist' ? 'selected' : ''}>${esc(t('albums.sort_artist'))}</option>
+          <option value="recent" ${state.albumSort === 'recent' ? 'selected' : ''}>${esc(t('albums.sort_recent'))}</option>
         </select>
       </div>
     </div>
     ${albums.length === 0 ? renderStateBox({
-      title: 'No Albums Found',
-      desc: q ? 'No albums match your filter.' : 'Add a music folder to index local albums.',
-      actionLabel: q ? 'Clear Filter' : 'Add Music Folder',
+      title: t('albums.empty_title'),
+      desc: q ? t('albums.empty_filter') : t('albums.empty_lib'),
+      actionLabel: q ? t('albums.clear_filter') : t('recent.empty_action'),
       actionId: q ? 'btn-clear-album-filter' : 'btn-empty-folders',
     }) : `
       <div class="am-card-grid">
@@ -787,22 +788,20 @@ export function renderSongsView(state, favoritesOnly = false) {
   return `
     <div class="am-view-header">
       <div>
-        <h1 class="am-h1">${favoritesOnly ? 'Favorite Songs' : 'Songs'}</h1>
-        <p class="am-view-sub">${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'} · ${fmtTotalDuration(tracks)}</p>
+        <h1 class="am-h1">${esc(favoritesOnly ? t('nav.favorites') : t('nav.songs'))}</h1>
+        <p class="am-view-sub">${tracks.length} ${esc(tracks.length === 1 ? t('common.song') : t('common.songs'))} · ${fmtTotalDuration(tracks)}</p>
       </div>
       <div class="am-btn-row">
         <label for="song-filter-input" class="hidden">Filter songs</label>
-        <input type="search" id="song-filter-input" class="am-text-input" style="width:200px;height:30px;" placeholder="Filter tracks..." value="${esc(state.songFilter || '')}" />
-        <button type="button" class="am-btn am-btn-primary" data-play-list="${listKey}" data-play-idx="0" ${tracks.length === 0 ? 'disabled' : ''}>${ICONS.playSmall} Play</button>
-        <button type="button" class="am-btn" data-shuffle-list="${listKey}" ${tracks.length === 0 ? 'disabled' : ''}>${ICONS.shuffleSmall} Shuffle</button>
+        <input type="search" id="song-filter-input" class="am-text-input" style="width:200px;height:30px;" placeholder="${esc(t('songs.filter_ph'))}" value="${esc(state.songFilter || '')}" />
+        <button type="button" class="am-btn am-btn-primary" data-play-list="${listKey}" data-play-idx="0" ${tracks.length === 0 ? 'disabled' : ''}>${ICONS.playSmall} ${esc(t('common.play'))}</button>
+        <button type="button" class="am-btn" data-shuffle-list="${listKey}" ${tracks.length === 0 ? 'disabled' : ''}>${ICONS.shuffleSmall} ${esc(t('common.shuffle'))}</button>
       </div>
     </div>
     ${tracks.length === 0 ? renderStateBox({
-      title: favoritesOnly ? 'No Favorite Songs Yet' : 'No Songs in Library',
-      desc: favoritesOnly
-        ? 'Click the heart button on any song to save it here and sync with Android.'
-        : 'Add a music folder in Settings to index local FLAC, ALAC, WAV, or MP3 files.',
-      actionLabel: favoritesOnly ? 'Browse Songs' : 'Add Music Folder',
+      title: favoritesOnly ? t('songs.empty_fav_title') : t('songs.empty_lib_title'),
+      desc: favoritesOnly ? t('songs.empty_fav_desc') : t('songs.empty_lib_desc'),
+      actionLabel: favoritesOnly ? t('songs.browse_songs') : t('recent.empty_action'),
       actionId: favoritesOnly ? 'btn-empty-go-songs' : 'btn-empty-folders',
     }) : renderTrackTable(tracks, state, { listKey, sortState: sort })}
   `;
@@ -813,20 +812,20 @@ export function renderDetailView(state) {
   if (state.detailLoading) {
     return `
       <div style="margin-bottom:14px;">
-        <button type="button" class="am-btn" id="btn-detail-back">${ICONS.backChevron} Back</button>
+        <button type="button" class="am-btn" id="btn-detail-back">${ICONS.backChevron} ${esc(t('common.back'))}</button>
       </div>
-      ${renderLoadingSkeleton('Loading tracklist...')}
+      ${renderLoadingSkeleton(t('detail.loading'))}
     `;
   }
   if (state.detailError) {
     return `
       <div style="margin-bottom:14px;">
-        <button type="button" class="am-btn" id="btn-detail-back">${ICONS.backChevron} Back</button>
+        <button type="button" class="am-btn" id="btn-detail-back">${ICONS.backChevron} ${esc(t('common.back'))}</button>
       </div>
       ${renderStateBox({
-        title: 'Failed to Load Collection',
+        title: t('detail.error_title'),
         desc: state.detailError,
-        actionLabel: 'Back',
+        actionLabel: t('common.back'),
         actionId: 'btn-detail-back-box',
       })}
     `;
@@ -842,14 +841,14 @@ export function renderDetailView(state) {
     const pl = (state.playlists || []).find((p) => p.id === state.activePlaylistId);
     if (!pl) {
       return renderStateBox({
-        title: 'Playlist Not Found',
-        desc: 'This playlist may have been deleted.',
-        actionLabel: 'Go to Home',
+        title: t('detail.pl_not_found'),
+        desc: t('detail.pl_deleted'),
+        actionLabel: t('detail.go_home'),
         actionId: 'btn-empty-home',
       });
     }
     title = pl.name;
-    subtitle = 'Personal Playlist';
+    subtitle = t('common.personal_playlist');
     tracks = pl.tracks || [];
     artworkUri = artUrlOf(tracks[0]);
     playlistId = pl.id;
@@ -858,9 +857,9 @@ export function renderDetailView(state) {
     const alb = albums.find((a) => a.key === state.selectedAlbumKey);
     if (!alb) {
       return renderStateBox({
-        title: 'Album Not Found',
-        desc: 'Select another album from your library.',
-        actionLabel: 'Browse Albums',
+        title: t('detail.alb_not_found'),
+        desc: t('detail.alb_deleted'),
+        actionLabel: t('detail.browse_albums'),
         actionId: 'btn-empty-albums',
       });
     }
@@ -870,7 +869,7 @@ export function renderDetailView(state) {
     artworkUri = alb.artworkUri;
   } else if (detail) {
     title = detail.title;
-    subtitle = detail.subtitle || 'Online Collection';
+    subtitle = detail.subtitle || t('common.online_collection');
     tracks = detail.tracks || [];
     artworkUri = detail.artworkUri || artUrlOf(tracks[0]);
   }
@@ -881,7 +880,7 @@ export function renderDetailView(state) {
 
   return `
     <div style="margin-bottom:16px;">
-      <button type="button" class="am-btn" id="btn-detail-back">${ICONS.backChevron} Back</button>
+      <button type="button" class="am-btn" id="btn-detail-back">${ICONS.backChevron} ${esc(t('common.back'))}</button>
     </div>
     <div class="am-detail-head">
       <div class="am-detail-cover">
@@ -891,12 +890,12 @@ export function renderDetailView(state) {
         <h1 class="am-detail-title">${esc(title)}</h1>
         <div class="am-detail-artist">${esc(subtitle)}</div>
         <div class="am-detail-meta">
-          ${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'} · ${fmtTotalDuration(tracks)}${losslessCount > 0 ? ' · Lossless' : ''}
+          ${tracks.length} ${esc(tracks.length === 1 ? t('common.song') : t('common.songs'))} · ${fmtTotalDuration(tracks)}${losslessCount > 0 ? ' · Lossless' : ''}
         </div>
         <div class="am-btn-row" style="margin-top:16px;">
-          <button type="button" class="am-btn am-btn-primary" data-play-list="${listKey}" data-play-idx="0" ${tracks.length === 0 ? 'disabled' : ''}>${ICONS.playSmall} Play</button>
-          <button type="button" class="am-btn" data-shuffle-list="${listKey}" ${tracks.length === 0 ? 'disabled' : ''}>${ICONS.shuffleSmall} Shuffle</button>
-          ${playlistId ? `<button type="button" class="am-btn" id="btn-delete-playlist" data-del-pl="${esc(playlistId)}">Delete Playlist</button>` : ''}
+          <button type="button" class="am-btn am-btn-primary" data-play-list="${listKey}" data-play-idx="0" ${tracks.length === 0 ? 'disabled' : ''}>${ICONS.playSmall} ${esc(t('common.play'))}</button>
+          <button type="button" class="am-btn" data-shuffle-list="${listKey}" ${tracks.length === 0 ? 'disabled' : ''}>${ICONS.shuffleSmall} ${esc(t('common.shuffle'))}</button>
+          ${playlistId ? `<button type="button" class="am-btn" id="btn-delete-playlist" data-del-pl="${esc(playlistId)}">${esc(t('common.delete_playlist'))}</button>` : ''}
         </div>
       </div>
     </div>
@@ -929,42 +928,42 @@ export function renderSearchView(state) {
   return `
     <div class="am-view-header">
       <div>
-        <h1 class="am-h1">Search</h1>
-        <p class="am-view-sub">${q ? `Results for "${esc(q)}"` : 'Search local tracks and online catalogs.'}</p>
+        <h1 class="am-h1">${esc(t('nav.search'))}</h1>
+        <p class="am-view-sub">${q ? esc(t('search.results', { q })) : esc(t('search.sub_default'))}</p>
       </div>
       <div class="am-chips" role="group" aria-label="Search Scope">
         ${[
-          ['all', 'All'],
-          ['local', 'Local'],
-          ['lossless', 'Lossless'],
-          ['online', 'Online'],
+          ['all', t('search.all')],
+          ['local', t('search.local')],
+          ['lossless', t('search.lossless')],
+          ['online', t('search.online')],
         ].map(([id, label]) => `
-          <button type="button" class="am-chip ${filter === id ? 'active' : ''}" data-search-filter="${id}">${label}</button>
+          <button type="button" class="am-chip ${filter === id ? 'active' : ''}" data-search-filter="${id}">${esc(label)}</button>
         `).join('')}
       </div>
     </div>
     ${!q ? renderStateBox({
-      title: 'Type to Search',
-      desc: 'Press Ctrl+F or Cmd+F to jump to the sidebar search field.',
-      actionLabel: 'Focus Search',
+      title: t('search.empty_title'),
+      desc: t('search.empty_desc'),
+      actionLabel: t('search.focus_btn'),
       actionId: 'btn-focus-search',
-    }) : state.onlineStatus.search === 'loading' && combinedTracks.length === 0 ? renderLoadingSkeleton(`Searching for "${q}"...`) : `
+    }) : state.onlineStatus.search === 'loading' && combinedTracks.length === 0 ? renderLoadingSkeleton(t('search.searching', { q })) : `
       ${(online.albums || []).length > 0 && filter !== 'local' ? `
         <section class="am-section">
-          ${shelfHeaderHtml('Albums', 'shelf-search-albums')}
+          ${shelfHeaderHtml(t('nav.albums'), 'shelf-search-albums')}
           <div class="am-shelf" id="shelf-search-albums">
             ${online.albums.map((a) => renderCatalogItemCard(a, reg)).join('')}
           </div>
         </section>
       ` : ''}
       <section class="am-section">
-        <h2 class="am-h2">Songs (${combinedTracks.length})</h2>
+        <h2 class="am-h2">${esc(t('search.songs_count', { n: combinedTracks.length }))}</h2>
         ${combinedTracks.length > 0
           ? renderTrackTable(combinedTracks, state, { listKey: 'searchTracks' })
           : renderStateBox({
-              title: 'No Matching Tracks',
-              desc: `Nothing matched "${q}" under the ${filter} filter.`,
-              actionLabel: 'Show All Sources',
+              title: t('search.no_match'),
+              desc: t('search.no_match_desc', { q, f: filter }),
+              actionLabel: t('search.show_all'),
               actionId: 'btn-reset-search-filter',
             })}
       </section>
@@ -987,64 +986,64 @@ export function renderLiravaLinkView(state) {
     <div class="am-view-header">
       <div>
         <h1 class="am-h1">Lirava Link</h1>
-        <p class="am-view-sub">Pair Lirava Android over LAN or USB ADB for 2-way library sync and instant playback handoff.</p>
+        <p class="am-view-sub">${esc(t('link.sub'))}</p>
       </div>
     </div>
 
     <div class="am-link-grid">
       <section class="am-panel" aria-label="Device Pairing">
-        <h2 class="am-h2">Pair Android Device</h2>
+        <h2 class="am-h2">${esc(t('link.pair_title'))}</h2>
         <div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap;margin-bottom:16px;">
           <div class="am-qr-frame">${qrSvg}</div>
           <div>
-            <div class="am-field-label">6-Digit Pairing PIN</div>
+            <div class="am-field-label">${esc(t('link.pin_label'))}</div>
             <div class="am-pin-box" id="link-pin-display">${esc(state.pin || '------')}</div>
             <div style="margin-top:10px;">
-              <button type="button" class="am-btn" id="btn-rotate-pin">Rotate PIN</button>
+              <button type="button" class="am-btn" id="btn-rotate-pin">${esc(t('link.rotate_pin'))}</button>
             </div>
           </div>
         </div>
 
-        <label for="link-ip-select" class="am-field-label">Host LAN IPv4 Address (UDP Discovery Port ${state.discoveryPort || 48732})</label>
+        <label for="link-ip-select" class="am-field-label">${esc(t('link.ip_label', { port: state.discoveryPort || 48732 }))}</label>
         <select id="link-ip-select" class="am-text-input" style="margin-bottom:12px;">
           ${ips.length > 0
             ? ips.map((ip) => `<option value="${esc(ip.address)}" ${ip.address === activeHost ? 'selected' : ''}>${esc(ip.address)} (${esc(ip.interface)})</option>`).join('')
             : `<option value="127.0.0.1">127.0.0.1 (Loopback / USB ADB)</option>`}
         </select>
 
-        <div class="am-field-label">USB Cable Reverse Tunnel (Optional)</div>
+        <div class="am-field-label">${esc(t('link.usb_label'))}</div>
         <div class="am-code-line">adb reverse tcp:${port} tcp:${port}</div>
       </section>
 
       <section class="am-panel" aria-label="Connected Phones and Handoff">
-        <h2 class="am-h2">Connected Phones &amp; Handoff</h2>
+        <h2 class="am-h2">${esc(t('link.connected_title'))}</h2>
         <div class="am-btn-row" style="margin-bottom:16px;">
-          <button type="button" class="am-btn am-btn-primary" id="btn-sync-handoff-phone">Send Current Playback to Phone</button>
+          <button type="button" class="am-btn am-btn-primary" id="btn-sync-handoff-phone">${esc(t('link.handoff_btn'))}</button>
         </div>
 
-        <div class="am-field-label">Active Connections (${(state.connectedPhones || []).length})</div>
+        <div class="am-field-label">${esc(t('link.active_conn', { n: (state.connectedPhones || []).length }))}</div>
         ${(state.connectedPhones || []).length > 0 ? state.connectedPhones.map((p) => `
           <div class="am-device-row">
             <div style="display:flex;align-items:center;gap:8px;">
               <span class="am-link-dot" aria-hidden="true"></span>
               <div>
                 <div class="am-card-title">${esc(p.deviceName || 'Android Phone')}</div>
-                <div class="am-card-sub">Connected over WebSocket</div>
+                <div class="am-card-sub">${esc(t('link.connected_ws'))}</div>
               </div>
             </div>
           </div>
-        `).join('') : '<p class="am-view-sub" style="margin-bottom:16px;">No phone currently connected. Open Lirava Link on Android and scan the QR code or enter the PIN.</p>'}
+        `).join('') : `<p class="am-view-sub" style="margin-bottom:16px;">${esc(t('link.no_phone'))}</p>`}
 
-        <div class="am-field-label" style="margin-top:16px;">Paired Devices (${(state.pairedDevices || []).length})</div>
+        <div class="am-field-label" style="margin-top:16px;">${esc(t('link.paired_devices', { n: (state.pairedDevices || []).length }))}</div>
         ${(state.pairedDevices || []).length > 0 ? state.pairedDevices.map((d) => `
           <div class="am-device-row">
             <div>
               <div class="am-card-title">${esc(d.deviceName || 'Android Device')}</div>
-              <div class="am-card-sub">Paired ${new Date(d.pairedAtMs || Date.now()).toLocaleDateString()}</div>
+              <div class="am-card-sub">${esc(t('link.paired_on', { date: new Date(d.pairedAtMs || Date.now()).toLocaleDateString() }))}</div>
             </div>
-            ${d.token ? `<button type="button" class="am-btn" data-unpair-token="${esc(d.token)}">Unpair</button>` : ''}
+            ${d.token ? `<button type="button" class="am-btn" data-unpair-token="${esc(d.token)}">${esc(t('link.unpair'))}</button>` : ''}
           </div>
-        `).join('') : '<p class="am-view-sub">No paired Android devices saved yet.</p>'}
+        `).join('') : `<p class="am-view-sub">${esc(t('link.no_paired'))}</p>`}
       </section>
     </div>
   `;
@@ -1053,27 +1052,39 @@ export function renderLiravaLinkView(state) {
 export function renderSettingsModalBody(state) {
   const tab = state.settingsTab || 'audio';
   const pb = state.playback;
+  const lang = state.language || getLang();
 
   if (tab === 'audio') {
     const engineMode = state.engineMode || 'webaudio';
     return `
       <div class="am-setting-row">
         <div>
-          <div class="am-card-title">Appearance Theme</div>
-          <div class="am-card-sub">Switch between Dark and Light macOS appearance.</div>
+          <div class="am-card-title">${esc(t('settings.language'))}</div>
+          <div class="am-card-sub">${esc(t('settings.language_desc'))}</div>
         </div>
-        <select id="set-theme" class="am-text-input" style="width:150px;" aria-label="Appearance Theme">
-          <option value="dark" ${state.theme === 'dark' ? 'selected' : ''}>Dark Mode</option>
-          <option value="light" ${state.theme === 'light' ? 'selected' : ''}>Light Mode</option>
+        <select id="set-language" class="am-text-input" style="width:170px;" aria-label="${esc(t('settings.language'))}">
+          <option value="en" ${lang === 'en' ? 'selected' : ''}>English</option>
+          <option value="id" ${lang === 'id' ? 'selected' : ''}>Bahasa Indonesia</option>
         </select>
       </div>
 
       <div class="am-setting-row">
         <div>
-          <div class="am-card-title">Audio Playback Engine</div>
-          <div class="am-card-sub">${pb.mpvAvailable ? 'mpv Pure Direct is active for native PipeWire/ALSA playback. Switch to WebAudio DSP for crossfade or Sing vocal attenuation.' : 'WebAudio engine handles local and online audio streams.'}</div>
+          <div class="am-card-title">${esc(t('settings.theme'))}</div>
+          <div class="am-card-sub">${esc(t('settings.theme_desc'))}</div>
         </div>
-        <select id="set-engine" class="am-text-input" style="width:180px;" aria-label="Audio Playback Engine">
+        <select id="set-theme" class="am-text-input" style="width:170px;" aria-label="${esc(t('settings.theme'))}">
+          <option value="dark" ${state.theme === 'dark' ? 'selected' : ''}>${esc(t('nav.dark_mode'))}</option>
+          <option value="light" ${state.theme === 'light' ? 'selected' : ''}>${esc(t('nav.light_mode'))}</option>
+        </select>
+      </div>
+
+      <div class="am-setting-row">
+        <div>
+          <div class="am-card-title">${esc(t('settings.engine'))}</div>
+          <div class="am-card-sub">${esc(pb.mpvAvailable ? t('settings.engine_mpv_desc') : t('settings.engine_web_desc'))}</div>
+        </div>
+        <select id="set-engine" class="am-text-input" style="width:180px;" aria-label="${esc(t('settings.engine'))}">
           <option value="mpv" ${engineMode === 'mpv' ? 'selected' : ''} ${!pb.mpvAvailable ? 'disabled' : ''}>mpv Pure Direct</option>
           <option value="webaudio" ${engineMode === 'webaudio' ? 'selected' : ''}>WebAudio DSP</option>
         </select>
@@ -1081,26 +1092,26 @@ export function renderSettingsModalBody(state) {
 
       <div class="am-setting-row">
         <div>
-          <div class="am-card-title">Pure Direct Mode</div>
-          <div class="am-card-sub">Bypass software filters and speed scaling when using mpv backend.</div>
+          <div class="am-card-title">${esc(t('settings.puredirect'))}</div>
+          <div class="am-card-sub">${esc(t('settings.puredirect_desc'))}</div>
         </div>
-        <input type="checkbox" id="set-puredirect" ${pb.pureDirect ? 'checked' : ''} aria-label="Enable Pure Direct Mode" />
+        <input type="checkbox" id="set-puredirect" ${pb.pureDirect ? 'checked' : ''} aria-label="${esc(t('settings.puredirect'))}" />
       </div>
 
       <div class="am-setting-row">
         <div>
-          <div class="am-card-title">Playback Speed (${Number(pb.speed || 1).toFixed(2)}x)</div>
-          <div class="am-card-sub">Adjust tempo from 0.50x to 2.00x.</div>
+          <div class="am-card-title">${esc(t('settings.speed', { v: Number(pb.speed || 1).toFixed(2) }))}</div>
+          <div class="am-card-sub">${esc(t('settings.speed_desc'))}</div>
         </div>
-        <input type="range" id="set-speed" min="0.5" max="2.0" step="0.05" value="${pb.speed || 1.0}" style="width:160px;accent-color:var(--accent);" aria-label="Playback Speed" />
+        <input type="range" id="set-speed" min="0.5" max="2.0" step="0.05" value="${pb.speed || 1.0}" style="width:160px;accent-color:var(--accent);" aria-label="${esc(t('settings.speed', { v: Number(pb.speed || 1).toFixed(2) }))}" />
       </div>
 
       <div class="am-setting-row">
         <div>
-          <div class="am-card-title">Crossfade / Gapless (${state.crossfadeSec || 0}s)</div>
-          <div class="am-card-sub">0s plays gapless; 1s to 8s smoothly crossfades in WebAudio DSP.</div>
+          <div class="am-card-title">${esc(t('settings.crossfade', { v: state.crossfadeSec || 0 }))}</div>
+          <div class="am-card-sub">${esc(t('settings.crossfade_desc'))}</div>
         </div>
-        <input type="range" id="set-crossfade" min="0" max="8" step="1" value="${state.crossfadeSec || 0}" style="width:160px;accent-color:var(--accent);" aria-label="Crossfade Duration" />
+        <input type="range" id="set-crossfade" min="0" max="8" step="1" value="${state.crossfadeSec || 0}" style="width:160px;accent-color:var(--accent);" aria-label="${esc(t('settings.crossfade', { v: state.crossfadeSec || 0 }))}" />
       </div>
     `;
   }
@@ -1110,12 +1121,12 @@ export function renderSettingsModalBody(state) {
     return `
       <div class="am-setting-row" style="padding-top:0;">
         <div>
-          <div class="am-card-title">10-Band Parametric Equalizer</div>
-          <div class="am-card-sub">Real-time filter chain (-12 dB to +12 dB).</div>
+          <div class="am-card-title">${esc(t('settings.eq_title'))}</div>
+          <div class="am-card-sub">${esc(t('settings.eq_desc'))}</div>
         </div>
         <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;">
           <input type="checkbox" id="set-eq-enabled" ${pb.eqEnabled ? 'checked' : ''} />
-          Enabled
+          ${esc(t('settings.eq_enabled'))}
         </label>
       </div>
 
@@ -1142,25 +1153,25 @@ export function renderSettingsModalBody(state) {
     <form id="add-folder-form" style="display:flex;gap:8px;margin-bottom:16px;">
       <label for="new-folder-path" class="hidden">Music Folder Path</label>
       <input type="text" id="new-folder-path" class="am-text-input" placeholder="/path/to/Music" required />
-      <button type="submit" class="am-btn am-btn-primary">Add Folder</button>
+      <button type="submit" class="am-btn am-btn-primary">${esc(t('settings.add_folder'))}</button>
     </form>
 
-    <div class="am-field-label">Configured Library Folders</div>
+    <div class="am-field-label">${esc(t('settings.folders_label'))}</div>
     ${folders.map((folder) => {
       const isSyncDir = folder === state.syncDir;
       return `
         <div class="am-device-row">
           <div style="min-width:0;">
             <div class="am-card-title">${esc(folder)}</div>
-            <div class="am-card-sub">${isSyncDir ? 'Protected Lirava Link Sync Folder' : 'Local Music Folder'}</div>
+            <div class="am-card-sub">${esc(isSyncDir ? t('settings.sync_folder') : t('settings.local_folder'))}</div>
           </div>
-          ${isSyncDir ? '' : `<button type="button" class="am-btn" data-remove-folder="${esc(folder)}">Remove</button>`}
+          ${isSyncDir ? '' : `<button type="button" class="am-btn" data-remove-folder="${esc(folder)}">${esc(t('settings.remove'))}</button>`}
         </div>
       `;
     }).join('')}
 
     <div style="margin-top:16px;">
-      <button type="button" class="am-btn am-btn-primary" id="btn-modal-rescan">Rescan All Folders</button>
+      <button type="button" class="am-btn am-btn-primary" id="btn-modal-rescan">${esc(t('settings.rescan_all'))}</button>
     </div>
   `;
 }

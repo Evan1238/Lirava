@@ -81,11 +81,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -95,15 +93,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lirava.music.data.lyrics.LyricLine
+import com.lirava.music.data.lyrics.LyricWord
 import com.lirava.music.data.lyrics.LyricsDocument
 import com.lirava.music.data.lyrics.LyricsParser
 import com.lirava.music.data.lyrics.LyricsRepository
@@ -115,8 +113,11 @@ import com.lirava.music.designsystem.components.appleOverlayChrome
 import com.lirava.music.designsystem.components.bouncableClick
 import com.lirava.music.designsystem.icons.AppleSfIcons
 import com.lirava.music.designsystem.theme.LiravaPalette
+import com.lirava.music.designsystem.theme.LocalIsIndonesian
 import com.lirava.music.designsystem.theme.LocalLiravaDisplayFontFamily
 import com.lirava.music.designsystem.theme.LocalReduceAnimations
+import com.lirava.music.designsystem.theme.tr
+import com.lirava.music.designsystem.theme.trText
 import com.lirava.music.model.AudioSettings
 import com.lirava.music.model.Track
 import com.lirava.music.ui.share.LyricCardSharer
@@ -124,9 +125,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.util.Locale
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.sin
 
 /**
  * Apple Music-inspired synced lyrics panel with 60/120fps word-level highlighting,
@@ -152,6 +151,7 @@ fun SyncedLyricsPanel(
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val reduceAnimations = LocalReduceAnimations.current
+    val isId = LocalIsIndonesian.current
 
     var document by remember(track.id) { mutableStateOf<LyricsDocument?>(null) }
     var isLoading by remember(track.id) { mutableStateOf(true) }
@@ -186,11 +186,11 @@ fun SyncedLyricsPanel(
                 is TranslationResult.SameLanguage -> {
                     translatedLines = null
                     showTranslation = false
-                    translationNotice = "Already in ${res.language}"
+                    translationNotice = trText(isId, "Already in ${res.language}", "Sudah dalam bahasa ${res.language}")
                 }
                 TranslationResult.Unavailable -> {
                     showTranslation = false
-                    translationNotice = "Translation unavailable"
+                    translationNotice = trText(isId, "Translation unavailable", "Terjemahan tidak tersedia")
                 }
             }
             isTranslating = false
@@ -207,22 +207,42 @@ fun SyncedLyricsPanel(
         }
     }
 
-    // Isolated smooth frame-interpolated lyric clock (active ONLY for timed lyrics while playing, scaled by playback speed)
+    // Continuous drift-corrected frame clock isolated from parent recompositions
     val lines = document?.lines.orEmpty()
     val isTimed = document != null && document?.syncKind != LyricsSyncKind.PLAIN
+    var framePosMs by remember(track.id) { mutableLongStateOf(positionMsFlow.value) }
 
-    val sampledPosMs by positionMsFlow.collectAsStateWithLifecycle()
-    var framePosMs by remember(track.id) { mutableLongStateOf(sampledPosMs) }
-
-    LaunchedEffect(sampledPosMs, isPlaying, track.id, isTimed, lines.isNotEmpty(), settings.playbackSpeed) {
-        framePosMs = sampledPosMs
+    LaunchedEffect(track.id, isPlaying, isTimed, lines.isNotEmpty(), settings.playbackSpeed) {
+        val speed = settings.playbackSpeed.coerceIn(0.5f, 2.0f)
+        var currentPos = positionMsFlow.value
+        framePosMs = currentPos
         if (isPlaying && isTimed && lines.isNotEmpty()) {
-            val anchorWall = withFrameMillis { it }
-            val anchorPos = sampledPosMs
-            val speed = settings.playbackSpeed.coerceIn(0.5f, 2.0f)
+            var lastWall = withFrameMillis { it }
+            var lastCommitWall = lastWall
             while (true) {
                 val nowWall = withFrameMillis { it }
-                framePosMs = anchorPos + ((nowWall - anchorWall) * speed).toLong()
+                val dt = (nowWall - lastWall).coerceIn(0L, 120L)
+                lastWall = nowWall
+                currentPos += (dt * speed).toLong()
+                val sampled = positionMsFlow.value
+                val drift = sampled - currentPos
+                if (abs(drift) > 350L) {
+                    currentPos = sampled
+                } else if (abs(drift) > 18L) {
+                    currentPos += drift / 6L
+                }
+                if (nowWall - lastCommitWall >= 32L) {
+                    lastCommitWall = nowWall
+                    framePosMs = currentPos
+                }
+            }
+        } else {
+            while (true) {
+                val latest = positionMsFlow.value
+                if (abs(latest - framePosMs) > 16L) {
+                    framePosMs = latest
+                }
+                delay(120L)
             }
         }
     }
@@ -287,9 +307,9 @@ fun SyncedLyricsPanel(
                     if (abs(delta) > 4f) {
                         listState.animateScrollBy(
                             value = delta,
-                            animationSpec = tween(
-                                durationMillis = 520,
-                                easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = 85f,
                             ),
                         )
                     }
@@ -338,7 +358,7 @@ fun SyncedLyricsPanel(
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "Finding synced lyrics...",
+                            text = tr("Finding synced lyrics...", "Mencari lirik tersinkron..."),
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White.copy(alpha = 0.72f),
                         )
@@ -358,7 +378,7 @@ fun SyncedLyricsPanel(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "No Lyrics Found",
+                            text = tr("No Lyrics Found", "Lirik Tidak Ditemukan"),
                             style = MaterialTheme.typography.titleLarge,
                             color = Color.White,
                         )
@@ -380,7 +400,7 @@ fun SyncedLyricsPanel(
                         ) {
                             Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Retry")
+                            Text(tr("Retry", "Coba Lagi"))
                         }
                     }
                 }
@@ -391,14 +411,13 @@ fun SyncedLyricsPanel(
                         modifier = Modifier
                             .fillMaxSize()
                             .onSizeChanged { viewportHeightPx = it.height },
-                        contentPadding = PaddingValues(start = 2.dp, end = 8.dp, top = 44.dp, bottom = 120.dp),
+                        contentPadding = PaddingValues(start = 2.dp, end = 8.dp, top = 64.dp, bottom = 180.dp),
                         verticalArrangement = Arrangement.spacedBy(24.dp),
                     ) {
                         itemsIndexed(lines, key = { idx, l -> "${idx}_${l.startMs}" }) { index, line ->
                             val isActive = if (isTimed) index == activeIndex else true
                             val distance = if (activeIndex >= 0) abs(index - activeIndex) else 0
                             val translated = if (showTranslation) translatedLines?.getOrNull(index) else null
-                            val activeTimeMs = if (isActive) (framePosMs + offsetMs).coerceAtLeast(0L) else -1L
                             val nextStartMs = lines.getOrNull(index + 1)?.startMs?.takeIf { it > line.startMs }
                             val isPicked = selectionMode && index in selectedIndices
 
@@ -415,7 +434,7 @@ fun SyncedLyricsPanel(
                                 isUserBrowsing = browseUnblurActive,
                                 fontScale = settings.lyricsFontScale,
                                 reduceAnimations = reduceAnimations,
-                                currentTimeMs = activeTimeMs,
+                                positionProvider = { (framePosMs + offsetMs).coerceAtLeast(0L) },
                                 onClick = {
                                     if (selectionMode) {
                                         if (!line.isInstrumental && line.text.isNotBlank()) {
@@ -457,7 +476,10 @@ fun SyncedLyricsPanel(
                         item {
                             Spacer(modifier = Modifier.height(24.dp))
                             Text(
-                                text = "Lyrics provided by ${document?.providerName} (${document?.syncKind?.label})",
+                                text = tr(
+                                    "Lyrics provided by ${document?.providerName} (${document?.syncKind?.label})",
+                                    "Lirik disediakan oleh ${document?.providerName} (${document?.syncKind?.label})",
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.White.copy(alpha = 0.45f),
                                 modifier = Modifier.fillMaxWidth(),
@@ -567,7 +589,7 @@ fun SyncedLyricsPanel(
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = "Card",
+                            text = tr("Card", "Kartu"),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = Color.White,
                             maxLines = 1,
@@ -658,7 +680,7 @@ fun SyncedLyricsPanel(
                                     Icon(Icons.Rounded.Remove, contentDescription = "Delay lyrics", tint = Color.White, modifier = Modifier.size(14.dp))
                                 }
                                 Text(
-                                    text = if (offsetMs == 0L) "Sync" else String.format(Locale.US, "%+.2fs", offsetMs / 1000f),
+                                    text = if (offsetMs == 0L) tr("Sync", "Sinkron") else String.format(Locale.US, "%+.2fs", offsetMs / 1000f),
                                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                     color = Color.White,
                                     maxLines = 1,
@@ -753,12 +775,12 @@ fun SyncedLyricsPanel(
                 ) {
                     Column {
                         Text(
-                            text = "Share Lyric Card",
+                            text = tr("Share Lyric Card", "Bagikan Kartu Lirik"),
                             style = MaterialTheme.typography.headlineMedium,
                             color = Color.White,
                         )
                         Text(
-                            text = "Select up to 4 lines (${selectedIndices.size}/4)",
+                            text = tr("Select up to 4 lines (${selectedIndices.size}/4)", "Pilih hingga 4 baris (${selectedIndices.size}/4)"),
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White.copy(alpha = 0.65f),
                         )
@@ -780,7 +802,7 @@ fun SyncedLyricsPanel(
                             ),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("To Poster", maxLines = 1)
+                            Text(tr("To Poster", "Ke Poster"), maxLines = 1)
                         }
                         Button(
                             enabled = selectedIndices.isNotEmpty(),
@@ -797,7 +819,7 @@ fun SyncedLyricsPanel(
                             ),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Text("Share PNG", maxLines = 1)
+                            Text(tr("Share PNG", "Bagikan PNG"), maxLines = 1)
                         }
                     }
                 }
@@ -915,59 +937,41 @@ private fun LyricLineRow(
     isUserBrowsing: Boolean,
     fontScale: Float,
     reduceAnimations: Boolean,
-    currentTimeMs: Long,
+    positionProvider: () -> Long,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    val targetScale = if (selectionMode || isUserBrowsing || !isTimed || isActive) 1.0f else 0.95f
+    val targetScale = if (selectionMode || isUserBrowsing || !isTimed || isActive) 1.0f else 0.94f
     val scaleState = animateFloatAsState(
         targetValue = targetScale,
         animationSpec = spring(
-            dampingRatio = if (reduceAnimations) 1f else 0.76f,
-            stiffness = 280f,
+            dampingRatio = if (reduceAnimations) 1f else 0.86f,
+            stiffness = 220f,
         ),
         label = "lyricScale",
     )
     val floatYState = animateFloatAsState(
-        targetValue = if (!selectionMode && !isUserBrowsing && isTimed && !isActive) 6f else 0f,
+        targetValue = if (!selectionMode && !isUserBrowsing && isTimed && !isActive) 4f else 0f,
         animationSpec = spring(
-            dampingRatio = if (reduceAnimations) 1f else 0.78f,
-            stiffness = 280f,
+            dampingRatio = if (reduceAnimations) 1f else 0.86f,
+            stiffness = 220f,
         ),
         label = "lyricFloatY",
     )
 
     val inactiveAlpha = when {
         selectionMode -> if (isSelected) 1.0f else 0.58f
-        isUserBrowsing && !isActive -> 0.76f
+        isUserBrowsing && !isActive -> 0.78f
         !isTimed -> 0.92f
         isActive -> 1.0f
-        distanceFromActive == 1 -> 0.44f
-        distanceFromActive == 2 -> 0.30f
-        else -> 0.20f
+        distanceFromActive == 1 -> 0.42f
+        distanceFromActive == 2 -> 0.28f
+        else -> 0.18f
     }
     val alphaState = animateFloatAsState(
         targetValue = inactiveAlpha,
         animationSpec = tween(durationMillis = if (reduceAnimations) 0 else 280),
         label = "lyricAlpha",
-    )
-
-    val targetBlur = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        computeLyricBlurRadiusPx(
-            distanceFromActive = distanceFromActive,
-            isTimed = isTimed,
-            isActive = isActive,
-            selectionMode = selectionMode,
-            isUserBrowsing = isUserBrowsing,
-            reduceAnimations = reduceAnimations,
-        )
-    } else {
-        0f
-    }
-    val blurState = animateFloatAsState(
-        targetValue = targetBlur,
-        animationSpec = tween(durationMillis = if (reduceAnimations) 0 else 240),
-        label = "lyricBlur",
     )
 
     val align = if (line.isRightAligned) TextAlign.End else TextAlign.Start
@@ -986,10 +990,6 @@ private fun LyricLineRow(
                 translationY = floatYState.value
                 transformOrigin = origin
                 alpha = alphaState.value
-                val blurPx = blurState.value
-                if (blurPx > 0.5f) {
-                    renderEffect = BlurEffect(blurPx, blurPx)
-                }
             }
             .clip(RoundedCornerShape(14.dp))
             .background(if (isSelected) Color.White.copy(alpha = 0.15f) else Color.Transparent)
@@ -1024,51 +1024,13 @@ private fun LyricLineRow(
                 val baseFontSp = (31f * fontScale).sp
                 val lineHeightSp = (38f * fontScale).sp
 
-                if (!selectionMode && isActive && wordSyncEnabled && effectiveWords.isNotEmpty() && currentTimeMs >= 0L) {
-                    val annotated = buildAnnotatedString {
-                        effectiveWords.forEachIndexed { idx, word ->
-                            if (idx > 0) append(" ")
-                            val frac = when {
-                                currentTimeMs >= word.endMs -> 1.0f
-                                currentTimeMs <= word.startMs -> 0.0f
-                                else -> {
-                                    val span = (word.endMs - word.startMs).coerceAtLeast(1L).toFloat()
-                                    ((currentTimeMs - word.startMs).toFloat() / span).coerceIn(0f, 1f)
-                                }
-                            }
-                            val wordAlpha = 0.34f + 0.66f * frac
-                            val isActiveWord = currentTimeMs in word.startMs..word.endMs
-                            val liftFraction = if (isActiveWord && !reduceAnimations) {
-                                BaselineShift(0.055f * sin(frac * PI).toFloat())
-                            } else {
-                                null
-                            }
-                            withStyle(
-                                SpanStyle(
-                                    color = Color.White.copy(alpha = wordAlpha),
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = (-0.95).sp,
-                                    baselineShift = liftFraction,
-                                    shadow = if (isActiveWord) {
-                                        Shadow(
-                                            color = Color.White.copy(alpha = 0.52f * frac),
-                                            blurRadius = 16f,
-                                        )
-                                    } else {
-                                        null
-                                    },
-                                ),
-                            ) {
-                                append(word.text)
-                            }
-                        }
-                    }
-                    Text(
-                        text = annotated,
+                if (!selectionMode && isActive && wordSyncEnabled && effectiveWords.isNotEmpty()) {
+                    ActiveWordSyncedText(
+                        words = effectiveWords,
+                        positionProvider = positionProvider,
                         fontFamily = displayFontFamily,
                         fontSize = baseFontSp,
                         lineHeight = lineHeightSp,
-                        letterSpacing = (-0.95).sp,
                         textAlign = align,
                     )
                 } else {
@@ -1078,7 +1040,7 @@ private fun LyricLineRow(
                         fontSize = baseFontSp,
                         lineHeight = lineHeightSp,
                         letterSpacing = (-0.95).sp,
-                        fontWeight = if (isActive || !isTimed || selectionMode) FontWeight.ExtraBold else FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         color = Color.White,
                         textAlign = align,
                     )
@@ -1099,6 +1061,50 @@ private fun LyricLineRow(
             }
         }
     }
+}
+
+@Composable
+private fun ActiveWordSyncedText(
+    words: List<LyricWord>,
+    positionProvider: () -> Long,
+    fontFamily: FontFamily,
+    fontSize: TextUnit,
+    lineHeight: TextUnit,
+    textAlign: TextAlign,
+) {
+    val currentTimeMs = positionProvider()
+    val annotated = buildAnnotatedString {
+        words.forEachIndexed { idx, word ->
+            if (idx > 0) append(" ")
+            val linear = when {
+                currentTimeMs >= word.endMs -> 1.0f
+                currentTimeMs <= word.startMs -> 0.0f
+                else -> {
+                    val span = (word.endMs - word.startMs).coerceAtLeast(1L).toFloat()
+                    ((currentTimeMs - word.startMs).toFloat() / span).coerceIn(0f, 1f)
+                }
+            }
+            val smooth = linear * linear * (3f - 2f * linear)
+            val wordAlpha = 0.36f + 0.64f * smooth
+            withStyle(
+                SpanStyle(
+                    color = Color.White.copy(alpha = wordAlpha),
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.95).sp,
+                ),
+            ) {
+                append(word.text)
+            }
+        }
+    }
+    Text(
+        text = annotated,
+        fontFamily = fontFamily,
+        fontSize = fontSize,
+        lineHeight = lineHeight,
+        letterSpacing = (-0.95).sp,
+        textAlign = textAlign,
+    )
 }
 
 @Composable
@@ -1163,12 +1169,16 @@ internal fun computeLyricBlurRadiusPx(
 }
 
 internal fun findActiveLineIndex(lines: List<LyricLine>, posMs: Long): Int {
+    var lo = 0
+    var hi = lines.lastIndex
     var best = -1
-    for (i in lines.indices) {
-        if (lines[i].startMs <= posMs) {
-            best = i
+    while (lo <= hi) {
+        val mid = (lo + hi) ushr 1
+        if (lines[mid].startMs <= posMs) {
+            best = mid
+            lo = mid + 1
         } else {
-            break
+            hi = mid - 1
         }
     }
     return best

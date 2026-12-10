@@ -40,6 +40,7 @@ import com.lirava.music.BuildConfig
 import com.lirava.music.data.update.AppReleaseInfo
 import com.lirava.music.designsystem.theme.LiravaPalette
 import com.lirava.music.designsystem.theme.LocalLiravaTokens
+import com.lirava.music.designsystem.theme.tr
 import java.util.Locale
 
 @Composable
@@ -87,7 +88,7 @@ fun LiravaUpdateDialog(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Update Available",
+                        text = tr("Update Available", "Pembaruan Tersedia"),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
@@ -147,7 +148,7 @@ fun LiravaUpdateDialog(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Downloading update… $pct%",
+                    text = tr("Downloading update… $pct%", "Mengunduh pembaruan… $pct%"),
                     style = MaterialTheme.typography.labelMedium,
                     color = tokens.secondaryText,
                 )
@@ -176,7 +177,7 @@ fun LiravaUpdateDialog(
                     .height(46.dp),
             ) {
                 Text(
-                    text = if (release.apkDownloadUrl != null) "Update Now" else "View Latest Release",
+                    text = if (release.apkDownloadUrl != null) tr("Update Now", "Perbarui Sekarang") else tr("View Latest Release", "Lihat Rilis Terbaru"),
                     fontWeight = FontWeight.Bold,
                 )
             }
@@ -192,14 +193,14 @@ fun LiravaUpdateDialog(
                     shape = CircleShape,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("Open on GitHub", maxLines = 1, color = MaterialTheme.colorScheme.onSurface)
+                    Text(tr("Open on GitHub", "Buka di GitHub"), maxLines = 1, color = MaterialTheme.colorScheme.onSurface)
                 }
                 TextButton(
                     onClick = onDismiss,
                     enabled = !isDownloading,
                     modifier = Modifier.weight(0.75f),
                 ) {
-                    Text("Later", maxLines = 1, color = tokens.secondaryText)
+                    Text(tr("Later", "Nanti"), maxLines = 1, color = tokens.secondaryText)
                 }
             }
         }

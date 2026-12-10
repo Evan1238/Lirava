@@ -102,6 +102,7 @@ import com.lirava.music.designsystem.icons.AppleSfIcons
 import com.lirava.music.designsystem.theme.LiravaPalette
 import com.lirava.music.designsystem.theme.LocalLiravaDisplayFontFamily
 import com.lirava.music.designsystem.theme.LocalLiravaTokens
+import com.lirava.music.designsystem.theme.tr
 import com.lirava.music.model.AudioQualityTier
 import com.lirava.music.model.Track
 import com.lirava.music.ui.library.TrackListRow
@@ -561,7 +562,10 @@ fun DetailScreen(
                                 if (playlistDlState.isDownloading) {
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Text(
-                                        text = "Downloading ${playlistDlState.downloadedCount}/${playlistDlState.totalDownloadable} songs...",
+                                        text = tr(
+                                            "Downloading ${playlistDlState.downloadedCount}/${playlistDlState.totalDownloadable} songs...",
+                                            "Mengunduh ${playlistDlState.downloadedCount}/${playlistDlState.totalDownloadable} lagu...",
+                                        ),
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
                                         color = Color.White.copy(alpha = 0.78f),
                                         textAlign = TextAlign.Center,
@@ -697,7 +701,10 @@ fun DetailScreen(
                                 if (playlistDlState.isDownloading) {
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Text(
-                                        text = "Downloading ${playlistDlState.downloadedCount}/${playlistDlState.totalDownloadable} songs...",
+                                        text = tr(
+                                            "Downloading ${playlistDlState.downloadedCount}/${playlistDlState.totalDownloadable} songs...",
+                                            "Mengunduh ${playlistDlState.downloadedCount}/${playlistDlState.totalDownloadable} lagu...",
+                                        ),
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
                                         color = Color.White.copy(alpha = 0.78f),
                                         textAlign = TextAlign.Center,
@@ -1171,7 +1178,7 @@ private fun ApplePillActionRow(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "Play",
+                text = tr("Play", "Putar"),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = Color.Black,
             )

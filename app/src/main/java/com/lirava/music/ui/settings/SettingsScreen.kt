@@ -98,8 +98,12 @@ import com.lirava.music.designsystem.components.SettingsSectionHeader
 import com.lirava.music.designsystem.components.SettingsSliderRow
 import com.lirava.music.designsystem.components.SettingsToggleRow
 import com.lirava.music.designsystem.theme.LiravaPalette
+import com.lirava.music.designsystem.theme.LocalIsIndonesian
 import com.lirava.music.designsystem.theme.LocalLiravaTokens
+import com.lirava.music.designsystem.theme.tr
+import com.lirava.music.designsystem.theme.trText
 import com.lirava.music.model.AccentStyle
+import com.lirava.music.model.AppLanguage
 import com.lirava.music.model.AudioQualityPreset
 import com.lirava.music.model.AudioSettings
 import com.lirava.music.model.AutoPlayMode
@@ -113,6 +117,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private enum class SettingsPickerKind {
+    LANGUAGE,
     THEME,
     ACCENT,
     GLASS_MODE,
@@ -172,6 +177,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalLiravaTokens.current
+    val isId = LocalIsIndonesian.current
     var activePicker by remember { mutableStateOf<SettingsPickerKind?>(null) }
     var showAboutSheet by remember { mutableStateOf(false) }
     var showChangelog by remember { mutableStateOf(false) }
@@ -199,13 +205,13 @@ fun SettingsScreen(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = tr("Back", "Kembali"),
                     tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
             Text(
-                text = "Settings",
+                text = tr("Settings", "Pengaturan"),
                 style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onBackground,
             )
@@ -217,19 +223,27 @@ fun SettingsScreen(
                 .navigationBarsPadding(),
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 36.dp),
         ) {
-            // 1. Appearance & Liquid Glass
+            // 1. Appearance, Language & Liquid Glass
             item {
-                SettingsSectionHeader("Appearance & Liquid Glass")
+                SettingsSectionHeader(tr("Appearance & Language", "Tampilan & Bahasa"))
                 SettingsGroupCard {
                     SettingsRow(
-                        title = "Theme",
+                        title = tr("Language / Bahasa", "Bahasa Aplikasi"),
+                        subtitle = tr("Switch app interface between English & Bahasa Indonesia", "Ubah bahasa antarmuka aplikasi"),
+                        icon = Icons.Rounded.Translate,
+                        valueText = if (isId) settings.appLanguage.labelId else settings.appLanguage.labelEn,
+                        onClick = { activePicker = SettingsPickerKind.LANGUAGE },
+                    )
+                    SettingsGroupDivider()
+                    SettingsRow(
+                        title = tr("Theme", "Tema"),
                         icon = Icons.Rounded.Brightness4,
                         valueText = settings.themeMode.label,
                         onClick = { activePicker = SettingsPickerKind.THEME },
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = "Accent Style",
+                        title = tr("Accent Style", "Gaya Aksen"),
                         subtitle = settings.accentStyle.subtitle,
                         icon = Icons.Rounded.Palette,
                         valueText = settings.accentStyle.label,
@@ -245,8 +259,8 @@ fun SettingsScreen(
                     )
                     SettingsGroupDivider()
                     SettingsToggleRow(
-                        title = "Show Audio Signal Pill",
-                        subtitle = "Interactive codec & DAC badge in Now Playing",
+                        title = tr("Show Audio Signal Pill", "Tampilkan Lencana Sinyal Audio"),
+                        subtitle = tr("Interactive codec & DAC badge in Now Playing", "Lencana codec & DAC interaktif di Pemutar"),
                         icon = Icons.Rounded.GraphicEq,
                         checked = settings.showAudioSignalPill,
                         onCheckedChange = settingsRepository::setShowAudioSignalPill,
@@ -254,8 +268,8 @@ fun SettingsScreen(
                     )
                     SettingsGroupDivider()
                     SettingsToggleRow(
-                        title = "Reduce Animations",
-                        subtitle = "Static mesh backdrop & instant tab transitions",
+                        title = tr("Reduce Animations", "Kurangi Animasi"),
+                        subtitle = tr("Static mesh backdrop & instant tab transitions", "Latar belakang statis & transisi tab instan"),
                         icon = Icons.Rounded.Animation,
                         checked = settings.reduceAnimations,
                         onCheckedChange = settingsRepository::setReduceAnimations,
@@ -263,7 +277,7 @@ fun SettingsScreen(
                     )
                     SettingsGroupDivider()
                     SettingsToggleRow(
-                        title = "Haptic Feedback",
+                        title = tr("Haptic Feedback", "Getaran Haptik"),
                         icon = Icons.Rounded.Vibration,
                         checked = settings.hapticFeedback,
                         onCheckedChange = settingsRepository::setHapticFeedback,
@@ -271,8 +285,8 @@ fun SettingsScreen(
                     )
                     SettingsGroupDivider()
                     SettingsToggleRow(
-                        title = "iOS Emoji Style",
-                        subtitle = "Use Apple-style emojis across UI, lyrics, and posters",
+                        title = tr("iOS Emoji Style", "Gaya Emoji iOS"),
+                        subtitle = tr("Use Apple-style emojis across UI, lyrics, and posters", "Gunakan emoji gaya iOS pada UI, lirik, dan poster"),
                         icon = Icons.Rounded.Mood,
                         checked = settings.useIosEmoji,
                         onCheckedChange = settingsRepository::setUseIosEmoji,
@@ -283,24 +297,24 @@ fun SettingsScreen(
 
             // 2. Audio Quality
             item {
-                SettingsSectionHeader("Audio Quality")
+                SettingsSectionHeader(tr("Audio Quality", "Kualitas Audio"))
                 SettingsGroupCard {
                     SettingsRow(
-                        title = "Wi-Fi Streaming",
+                        title = tr("Wi-Fi Streaming", "Streaming Wi-Fi"),
                         icon = Icons.Rounded.Wifi,
                         valueText = settings.wifiQuality.label,
                         onClick = { activePicker = SettingsPickerKind.WIFI_QUALITY },
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = "Mobile Data Streaming",
+                        title = tr("Mobile Data Streaming", "Streaming Data Seluler"),
                         icon = Icons.Rounded.SignalCellularAlt,
                         valueText = settings.cellularQuality.label,
                         onClick = { activePicker = SettingsPickerKind.CELLULAR_QUALITY },
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = "Downloads",
+                        title = tr("Downloads", "Unduhan"),
                         icon = Icons.Rounded.Download,
                         valueText = settings.downloadQuality.label,
                         onClick = { activePicker = SettingsPickerKind.DOWNLOAD_QUALITY },
@@ -310,11 +324,11 @@ fun SettingsScreen(
 
             // 3. Audio & Playback
             item {
-                SettingsSectionHeader("Audio & Playback")
+                SettingsSectionHeader(tr("Audio & Playback", "Audio & Pemutaran"))
                 SettingsGroupCard {
                     SettingsToggleRow(
                         title = "Crossfade",
-                        subtitle = "Equal-power blend between consecutive songs",
+                        subtitle = tr("Equal-power blend between consecutive songs", "Transisi halus antar lagu secara berurutan"),
                         icon = Icons.Rounded.Waves,
                         checked = settings.crossfadeEnabled,
                         onCheckedChange = settingsRepository::setCrossfadeEnabled,
@@ -323,7 +337,7 @@ fun SettingsScreen(
                     if (settings.crossfadeEnabled) {
                         SettingsGroupDivider()
                         SettingsSliderRow(
-                            title = "Crossfade Duration",
+                            title = tr("Crossfade Duration", "Durasi Crossfade"),
                             valueLabel = "${settings.crossfadeSeconds}s",
                             value = settings.crossfadeSeconds.toFloat(),
                             valueRange = 0f..12f,
@@ -334,7 +348,7 @@ fun SettingsScreen(
                     SettingsGroupDivider()
                     SettingsToggleRow(
                         title = "Automix DJ",
-                        subtitle = "Real-time BPM & energy-drop phrase transitions",
+                        subtitle = tr("Real-time BPM & energy-drop phrase transitions", "Transisi frasa & ketukan BPM real-time"),
                         icon = Icons.Rounded.Tune,
                         checked = settings.automixEnabled,
                         onCheckedChange = settingsRepository::setAutomixEnabled,
@@ -342,16 +356,16 @@ fun SettingsScreen(
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = "Sleep Timer",
-                        subtitle = "Auto fade-out & pause after countdown or track end",
+                        title = tr("Sleep Timer", "Pengatur Waktu Tidur"),
+                        subtitle = tr("Auto fade-out & pause after countdown or track end", "Otomatis mengecil & berhenti setelah hitung mundur"),
                         icon = Icons.Rounded.Bedtime,
                         valueText = sleepTimer.formattedRemaining(),
                         onClick = { activePicker = SettingsPickerKind.SLEEP_TIMER },
                     )
                     SettingsGroupDivider()
                     SettingsToggleRow(
-                        title = "Gapless Playback",
-                        subtitle = "Zero gap on live albums & continuous mixes",
+                        title = tr("Gapless Playback", "Pemutaran Tanpa Jeda"),
+                        subtitle = tr("Zero gap on live albums & continuous mixes", "Tanpa jeda pada album live & mix bersambung"),
                         icon = Icons.Rounded.GraphicEq,
                         checked = settings.gaplessPlayback,
                         onCheckedChange = settingsRepository::setGaplessPlayback,
@@ -359,8 +373,8 @@ fun SettingsScreen(
                     )
                     SettingsGroupDivider()
                     SettingsToggleRow(
-                        title = "Skip Silence",
-                        subtitle = "Active in Media3 playback engine",
+                        title = tr("Skip Silence", "Lewati Bagian Hening"),
+                        subtitle = tr("Active in Media3 playback engine", "Aktif di mesin pemutar Media3"),
                         icon = Icons.Rounded.FastForward,
                         checked = settings.skipSilence,
                         onCheckedChange = settingsRepository::setSkipSilence,
@@ -369,7 +383,7 @@ fun SettingsScreen(
                     SettingsGroupDivider()
                     SettingsToggleRow(
                         title = "Sound Check (ReplayGain)",
-                        subtitle = "Adaptive loudness leveling across tracks",
+                        subtitle = tr("Adaptive loudness leveling across tracks", "Penyesuaian volume otomatis antar lagu"),
                         icon = Icons.AutoMirrored.Rounded.VolumeUp,
                         checked = settings.soundCheckReplayGain,
                         onCheckedChange = settingsRepository::setSoundCheckReplayGain,
@@ -377,8 +391,8 @@ fun SettingsScreen(
                     )
                     SettingsGroupDivider()
                     SettingsToggleRow(
-                        title = "Autoplay",
-                        subtitle = "Continue playing similar music from YouTube Music when queue ends",
+                        title = tr("Autoplay", "Putar Otomatis"),
+                        subtitle = tr("Continue playing similar music from YouTube Music when queue ends", "Lanjutkan lagu serupa saat antrean selesai"),
                         icon = Icons.Rounded.AllInclusive,
                         checked = settings.autoPlayMode != AutoPlayMode.OFF,
                         onCheckedChange = { enabled ->
@@ -390,8 +404,8 @@ fun SettingsScreen(
                     )
                     SettingsGroupDivider()
                     SettingsToggleRow(
-                        title = "Auto-Play on Headset / DAC Connect",
-                        subtitle = "Resume music when earphones, Bluetooth, or USB DAC connect",
+                        title = tr("Auto-Play on Headset / DAC Connect", "Putar Otomatis Saat Headset / DAC Terhubung"),
+                        subtitle = tr("Resume music when earphones, Bluetooth, or USB DAC connect", "Lanjutkan musik saat earphone, Bluetooth, atau DAC terhubung"),
                         icon = Icons.Rounded.Headphones,
                         checked = settings.autoPlayOnConnect,
                         onCheckedChange = settingsRepository::setAutoPlayOnConnect,
@@ -402,24 +416,24 @@ fun SettingsScreen(
 
             // 4. Output & DAC
             item {
-                SettingsSectionHeader("Output & DAC")
+                SettingsSectionHeader(tr("Output & DAC", "Output Audio & DAC"))
                 SettingsGroupCard {
                     val eqSummary = buildList {
                         if (settings.eqEnabled) add(settings.eqPreset.label)
                         if (settings.bassBoostDb > 0.2f) add("Bass +${settings.bassBoostDb.toInt()}dB")
                         if (settings.spatialWidth > 0.05f) add("Spatial ${(settings.spatialWidth * 100).roundToInt()}%")
-                    }.joinToString(" · ").ifEmpty { "Off" }
+                    }.joinToString(" · ").ifEmpty { tr("Off", "Mati") }
                     SettingsRow(
-                        title = "Equalizer, Bass & Spatial",
-                        subtitle = "64-bit 10-band EQ, 80 Hz sub-bass & soundstage width",
+                        title = tr("Equalizer, Bass & Spatial", "Equalizer, Bass & Spasial"),
+                        subtitle = tr("64-bit 10-band EQ, 80 Hz sub-bass & soundstage width", "EQ 10-band 64-bit, sub-bass 80 Hz & lebar panggung"),
                         icon = Icons.Rounded.Equalizer,
                         valueText = eqSummary,
                         onClick = onOpenEqualizer,
                     )
                     SettingsGroupDivider()
                     SettingsToggleRow(
-                        title = "Mono Audio Downmix",
-                        subtitle = "Combine Left & Right channels for single-ear listening",
+                        title = tr("Mono Audio Downmix", "Audio Mono"),
+                        subtitle = tr("Combine Left & Right channels for single-ear listening", "Gabungkan saluran kiri & kanan"),
                         icon = Icons.Rounded.SurroundSound,
                         checked = settings.monoAudioEnabled,
                         onCheckedChange = settingsRepository::setMonoAudioEnabled,
@@ -427,7 +441,7 @@ fun SettingsScreen(
                     )
                     SettingsGroupDivider()
                     SettingsToggleRow(
-                        title = "Bit-Perfect USB DAC Output",
+                        title = tr("Bit-Perfect USB DAC Output", "Output USB DAC Bit-Perfect"),
                         subtitle = dacStatus.statusDetail,
                         icon = Icons.Rounded.Usb,
                         iconTint = if (dacStatus.isBitPerfectActive) LiravaPalette.ChampagneBronze else null,
@@ -438,12 +452,12 @@ fun SettingsScreen(
                     SettingsGroupDivider()
                     val balPct = (abs(settings.channelBalance) * 100f).roundToInt()
                     val balLabel = when {
-                        abs(settings.channelBalance) <= 0.02f -> "Center"
+                        abs(settings.channelBalance) <= 0.02f -> tr("Center", "Tengah")
                         settings.channelBalance < 0f -> "L $balPct%"
                         else -> "R $balPct%"
                     }
                     SettingsSliderRow(
-                        title = "Stereo Balance (L / R)",
+                        title = tr("Stereo Balance (L / R)", "Keseimbangan Stereo (Kiri / Kanan)"),
                         valueLabel = balLabel,
                         value = settings.channelBalance,
                         valueRange = -1f..1f,
@@ -457,11 +471,11 @@ fun SettingsScreen(
 
             // 5. Lyrics & Translation
             item {
-                SettingsSectionHeader("Lyrics & Translation")
+                SettingsSectionHeader(tr("Lyrics & Translation", "Lirik & Terjemahan"))
                 SettingsGroupCard {
                     SettingsToggleRow(
-                        title = "Word-Synced Lyrics",
-                        subtitle = "Apple Music-style syllable & word highlight",
+                        title = tr("Word-Synced Lyrics", "Lirik Sinkron Per Kata"),
+                        subtitle = tr("Apple Music-style syllable & word highlight", "Sorotan lirik kata demi kata"),
                         icon = Icons.Rounded.Lyrics,
                         checked = settings.wordSyncedLyrics,
                         onCheckedChange = settingsRepository::setWordSyncedLyrics,
@@ -469,8 +483,8 @@ fun SettingsScreen(
                     )
                     SettingsGroupDivider()
                     SettingsToggleRow(
-                        title = "Auto-Translate Lyrics",
-                        subtitle = "Dual-layer translation below each line",
+                        title = tr("Auto-Translate Lyrics", "Terjemahkan Lirik Otomatis"),
+                        subtitle = tr("Dual-layer translation below each line", "Terjemahan dua lapis di bawah setiap baris"),
                         icon = Icons.Rounded.Translate,
                         checked = settings.autoTranslateLyrics,
                         onCheckedChange = settingsRepository::setAutoTranslateLyrics,
@@ -478,14 +492,14 @@ fun SettingsScreen(
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = "Translation Language",
+                        title = tr("Translation Language", "Bahasa Terjemahan"),
                         icon = Icons.Rounded.Translate,
                         valueText = settings.translationLanguage,
                         onClick = { activePicker = SettingsPickerKind.TRANSLATION_LANGUAGE },
                     )
                     SettingsGroupDivider()
                     SettingsSliderRow(
-                        title = "Lyrics Text Scale",
+                        title = tr("Lyrics Text Scale", "Ukuran Teks Lirik"),
                         valueLabel = "${(settings.lyricsFontScale * 100).roundToInt()}%",
                         value = settings.lyricsFontScale,
                         valueRange = AudioSettings.MIN_LYRICS_SCALE..AudioSettings.MAX_LYRICS_SCALE,
@@ -496,26 +510,26 @@ fun SettingsScreen(
 
             // 6. Library & Storage
             item {
-                SettingsSectionHeader("Library & Storage")
+                SettingsSectionHeader(tr("Library & Storage", "Pustaka & Penyimpanan"))
                 SettingsGroupCard {
                     SettingsRow(
-                        title = "On-Device Library",
-                        subtitle = "$localTrackCount audio files indexed via MediaStore",
+                        title = tr("On-Device Library", "Pustaka Perangkat"),
+                        subtitle = tr("$localTrackCount audio files indexed via MediaStore", "$localTrackCount file audio terindeks di perangkat"),
                         icon = Icons.Rounded.Folder,
                         showChevron = false,
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = if (isScanning) "Scanning Device..." else "Rescan Local Music",
+                        title = if (isScanning) tr("Scanning Device...", "Memindai Perangkat...") else tr("Rescan Local Music", "Pindai Ulang Musik Lokal"),
                         icon = Icons.Rounded.Refresh,
                         onClick = if (isScanning) null else onRescanLibrary,
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = "Offline Downloads",
-                        subtitle = "$downloadedCount tracks · ${formatStorageSize(downloadedBytes)} stored privately",
+                        title = tr("Offline Downloads", "Unduhan Offline"),
+                        subtitle = tr("$downloadedCount tracks · ${formatStorageSize(downloadedBytes)} stored privately", "$downloadedCount lagu · ${formatStorageSize(downloadedBytes)} tersimpan offline"),
                         icon = if (downloadedCount > 0) Icons.Rounded.DeleteSweep else Icons.Rounded.DownloadDone,
-                        valueText = if (downloadedCount > 0) "Clear" else "Empty",
+                        valueText = if (downloadedCount > 0) tr("Clear", "Hapus") else tr("Empty", "Kosong"),
                         showChevron = downloadedCount > 0,
                         onClick = if (downloadedCount > 0) {
                             { showClearDownloadsDialog = true }
@@ -523,32 +537,32 @@ fun SettingsScreen(
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = "Temporary Cache & Posters",
-                        subtitle = "Lyrics ${formatStorageSize(storageBreakdown.lyricsCacheBytes)} · Images ${formatStorageSize(storageBreakdown.imageCacheBytes)} · Posters ${formatStorageSize(storageBreakdown.customArtBytes)}",
+                        title = tr("Temporary Cache & Posters", "Cache Sementara & Poster"),
+                        subtitle = tr("Lyrics", "Lirik") + " ${formatStorageSize(storageBreakdown.lyricsCacheBytes)} · " + tr("Images", "Gambar") + " ${formatStorageSize(storageBreakdown.imageCacheBytes)} · Poster ${formatStorageSize(storageBreakdown.customArtBytes)}",
                         icon = Icons.Rounded.Storage,
-                        valueText = if (storageBreakdown.totalTempCacheBytes > 0L) "Clear" else "Clean",
+                        valueText = if (storageBreakdown.totalTempCacheBytes > 0L) tr("Clear", "Bersihkan") else tr("Clean", "Bersih"),
                         showChevron = storageBreakdown.totalTempCacheBytes > 0L,
                         onClick = if (storageBreakdown.totalTempCacheBytes > 0L) onClearCaches else null,
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = "Listening Insights",
-                        subtitle = "Most played tracks, top artists & listening hours",
+                        title = tr("Listening Insights", "Statistik Mendengar"),
+                        subtitle = tr("Most played tracks, top artists & listening hours", "Lagu terbanyak diputar, artis teratas & jam dengar"),
                         icon = Icons.Rounded.BarChart,
-                        valueText = "$totalPlays plays",
+                        valueText = tr("$totalPlays plays", "$totalPlays putar"),
                         onClick = onOpenStats,
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = "Export Library Backup",
-                        subtitle = backupNotice ?: "Save favorites & playlists as JSON file",
+                        title = tr("Export Library Backup", "Ekspor Cadangan Pustaka"),
+                        subtitle = backupNotice ?: tr("Save favorites & playlists as JSON file", "Simpan favorit & daftar putar ke file JSON"),
                         icon = Icons.Rounded.UploadFile,
                         onClick = onExportBackup,
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = "Import Library Backup",
-                        subtitle = "Restore favorites & playlists from a JSON backup",
+                        title = tr("Import Library Backup", "Impor Cadangan Pustaka"),
+                        subtitle = tr("Restore favorites & playlists from a JSON backup", "Pulihkan favorit & daftar putar dari JSON"),
                         icon = Icons.Rounded.DownloadForOffline,
                         onClick = onImportBackup,
                     )
@@ -557,35 +571,35 @@ fun SettingsScreen(
 
             // 7. Add-ons, Plugins & Story Poster Studio
             item {
-                SettingsSectionHeader("Plugins & Creative Studio")
+                SettingsSectionHeader(tr("Plugins & Creative Studio", "Plugin & Studio Kreatif"))
                 SettingsGroupCard {
                     SettingsRow(
-                        title = "Add-ons & Plugins",
+                        title = tr("Add-ons & Plugins", "Add-on & Plugin"),
                         subtitle = "Hi-Res Online FLAC (OpenSubsonic, Radio), SponsorBlock, Webhooks",
                         icon = Icons.Rounded.Extension,
-                        valueText = "$enabledAddonCount/$totalAddonCount active",
+                        valueText = tr("$enabledAddonCount/$totalAddonCount active", "$enabledAddonCount/$totalAddonCount aktif"),
                         onClick = onOpenAddonHub,
                     )
                     SettingsGroupDivider()
                     SettingsRow(
                         title = "Story Poster Studio",
-                        subtitle = "Create Auvalys-style multi-song photo & blur posters",
+                        subtitle = tr("Create Auvalys-style multi-song photo & blur posters", "Buat poster foto & video bergaya Auvalys"),
                         icon = Icons.Rounded.PhotoLibrary,
-                        valueText = "Open",
+                        valueText = tr("Open", "Buka"),
                         onClick = onOpenPosterStudio,
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = "Connect Spotify, YT & Playlists",
-                        subtitle = "Link accounts, import Spotify/YT/M3U8/CSV or export playlists",
+                        title = tr("Connect Spotify, YT & Playlists", "Hubungkan Spotify, YT & Daftar Putar"),
+                        subtitle = tr("Link accounts, import Spotify/YT/M3U8/CSV or export playlists", "Tautkan akun, impor atau ekspor daftar putar"),
                         icon = Icons.Rounded.Sync,
                         valueText = connectSummary,
                         onClick = onOpenConnectServices,
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = "Lirava Link · Linux Laptop",
-                        subtitle = "Two-way library sync, playback handoff, remote & LAN/USB transfer",
+                        title = tr("Lirava Link · Linux Laptop", "Lirava Link · Laptop Linux"),
+                        subtitle = tr("Two-way library sync, playback handoff, remote & LAN/USB transfer", "Sinkronisasi 2 arah, handoff & transfer LAN/USB"),
                         icon = Icons.Rounded.LaptopMac,
                         valueText = desktopSyncSummary,
                         onClick = onOpenDesktopSync,
@@ -595,39 +609,39 @@ fun SettingsScreen(
 
             // 8. About & Changelog
             item {
-                SettingsSectionHeader("About")
+                SettingsSectionHeader(tr("About", "Tentang"))
                 SettingsGroupCard {
                     val available = updateState.availableUpdate
                     SettingsRow(
-                        title = "Check for Updates",
+                        title = tr("Check for Updates", "Periksa Pembaruan"),
                         subtitle = when {
-                            updateState.isChecking -> "Checking GitHub Releases..."
-                            available != null -> "Update ${available.tagName} is ready to install"
-                            updateState.isUpToDateNotice -> "You are running the latest version (v${BuildConfig.VERSION_NAME})"
+                            updateState.isChecking -> tr("Checking GitHub Releases...", "Memeriksa rilis GitHub...")
+                            available != null -> tr("Update ${available.tagName} is ready to install", "Pembaruan ${available.tagName} siap dipasang")
+                            updateState.isUpToDateNotice -> tr("You are running the latest version (v${BuildConfig.VERSION_NAME})", "Versi terbaru sudah terpasang (v${BuildConfig.VERSION_NAME})")
                             !updateState.errorMessage.isNullOrBlank() -> updateState.errorMessage!!
-                            else -> "Checks public GitHub Releases automatically"
+                            else -> tr("Checks public GitHub Releases automatically", "Memeriksa rilis GitHub secara otomatis")
                         },
                         icon = Icons.Rounded.SystemUpdate,
                         valueText = when {
-                            updateState.isChecking -> "Checking…"
+                            updateState.isChecking -> tr("Checking…", "Memeriksa…")
                             available != null -> available.tagName
-                            updateState.isUpToDateNotice -> "Up to date"
-                            else -> "Check"
+                            updateState.isUpToDateNotice -> tr("Up to date", "Terbaru")
+                            else -> tr("Check", "Periksa")
                         },
                         onClick = onCheckForUpdates,
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = "About Lirava",
-                        subtitle = "Developed by vanxx · App info & audio engine",
+                        title = tr("About Lirava", "Tentang Lirava"),
+                        subtitle = tr("Developed by vanxx · App info & audio engine", "Dikembangkan oleh vanxx · Info aplikasi & audio"),
                         icon = Icons.Rounded.Info,
                         valueText = "v${BuildConfig.VERSION_NAME}",
                         onClick = { showAboutSheet = true },
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = "Changelog & Release Notes",
-                        subtitle = "${LiravaChangelog.releases.size} releases · Latest feature updates",
+                        title = tr("Changelog & Release Notes", "Catatan Rilis"),
+                        subtitle = tr("${LiravaChangelog.releases.size} releases · Latest feature updates", "${LiravaChangelog.releases.size} rilis · Pembaruan fitur terbaru"),
                         icon = Icons.Rounded.History,
                         valueText = LiravaChangelog.releases.firstOrNull()?.version,
                         onClick = { showChangelog = true },
@@ -639,6 +653,19 @@ fun SettingsScreen(
 
     // Selection dialogs
     when (activePicker) {
+        SettingsPickerKind.LANGUAGE -> OptionDialog(
+            title = tr("App Language", "Bahasa Aplikasi"),
+            options = AppLanguage.entries.map {
+                Triple(it, trText(isId, it.labelEn, it.labelId), null)
+            },
+            selected = settings.appLanguage,
+            onSelect = {
+                settingsRepository.setAppLanguage(it)
+                activePicker = null
+            },
+            onDismiss = { activePicker = null },
+        )
+
         SettingsPickerKind.THEME -> OptionDialog(
             title = "Theme",
             options = ThemeMode.entries.map { Triple(it, it.label, null) },
@@ -1020,7 +1047,7 @@ private fun <T> OptionDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close")
+                Text(tr("Close", "Tutup"))
             }
         },
     )

@@ -56,6 +56,7 @@ import com.lirava.music.designsystem.theme.LiravaPalette
 import com.lirava.music.designsystem.theme.LocalLiravaDisplayFontFamily
 import com.lirava.music.designsystem.theme.LocalLiravaTokens
 import com.lirava.music.designsystem.theme.LocalReduceAnimations
+import com.lirava.music.designsystem.theme.tr
 import com.lirava.music.model.AudioSettings
 import com.lirava.music.model.LiquidGlassMode
 import com.lirava.music.model.ThemeMode
@@ -200,7 +201,7 @@ fun AppleWelcomeOnboardingScreen(
                 Spacer(modifier = Modifier.height(18.dp))
 
                 Text(
-                    text = "Welcome to",
+                    text = tr("Welcome to", "Selamat datang di"),
                     fontFamily = displayFont,
                     fontWeight = FontWeight.Medium,
                     fontSize = 28.sp,
@@ -228,8 +229,11 @@ fun AppleWelcomeOnboardingScreen(
                 ) {
                     OnboardingFeatureRow(
                         icon = AppleSfIcons.LosslessWave,
-                        title = "Lossless & Synced Lyrics",
-                        subtitle = "Word-by-word animated lyrics with depth-of-field blur and Sing vocal fader.",
+                        title = tr("Lossless & Synced Lyrics", "Lirik Sinkron & Lossless"),
+                        subtitle = tr(
+                            "Word-by-word animated lyrics with smooth glide and Sing vocal fader.",
+                            "Lirik kata demi kata yang halus dengan peredam vokal Sing.",
+                        ),
                         primaryColor = onBg,
                         secondaryColor = subText,
                     )
@@ -242,8 +246,11 @@ fun AppleWelcomeOnboardingScreen(
                 ) {
                     OnboardingFeatureRow(
                         icon = AppleSfIcons.DownloadArrow,
-                        title = "One-Tap Offline Playlists",
-                        subtitle = "Download entire playlists with a single tap and keep tracks offline ready.",
+                        title = tr("One-Tap Offline Playlists", "Unduh Daftar Putar Sekali Ketuk"),
+                        subtitle = tr(
+                            "Download entire playlists with a single tap and keep tracks offline ready.",
+                            "Unduh seluruh daftar putar sekaligus agar siap diputar offline.",
+                        ),
                         primaryColor = onBg,
                         secondaryColor = subText,
                     )
@@ -256,8 +263,11 @@ fun AppleWelcomeOnboardingScreen(
                 ) {
                     OnboardingFeatureRow(
                         icon = AppleSfIcons.LibraryStack,
-                        title = "Liquid Glass Navigation",
-                        subtitle = "Fluid morphing mini player dock, frosted glass sheets, and clean Apple themes.",
+                        title = tr("Liquid Glass Navigation", "Navigasi Liquid Glass"),
+                        subtitle = tr(
+                            "Fluid morphing mini player dock, frosted glass sheets, and clean Apple themes.",
+                            "Dok mini player adaptif dengan efek kaca buram dan tema bersih.",
+                        ),
                         primaryColor = onBg,
                         secondaryColor = subText,
                     )
@@ -274,7 +284,7 @@ fun AppleWelcomeOnboardingScreen(
                         horizontalAlignment = Alignment.Start,
                     ) {
                         Text(
-                            text = "APPEARANCE",
+                            text = tr("APPEARANCE", "TAMPILAN"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 11.sp,
                                 lineHeight = 14.sp,
@@ -327,7 +337,7 @@ fun AppleWelcomeOnboardingScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "Continue",
+                    text = tr("Continue", "Lanjutkan"),
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontSize = 17.sp,
                         lineHeight = 21.sp,

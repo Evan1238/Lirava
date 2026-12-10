@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.lirava.music.model.AccentStyle
+import com.lirava.music.model.AppLanguage
 import com.lirava.music.model.AudioQualityPreset
 import com.lirava.music.model.AudioSettings
 import com.lirava.music.model.AutoPlayMode
@@ -41,6 +42,7 @@ class SettingsRepository(context: Context) {
     val settings: StateFlow<AudioSettings> = dataStore.data
         .map { prefs ->
             AudioSettings(
+                appLanguage = enumOrDefault(prefs[KEY_APP_LANGUAGE], AppLanguage.SYSTEM),
                 themeMode = enumOrDefault(prefs[KEY_THEME_MODE], ThemeMode.DARK),
                 accentStyle = enumOrDefault(prefs[KEY_ACCENT_STYLE], AccentStyle.MONOCHROME_GLASS),
                 liquidGlassMode = enumOrDefault(prefs[KEY_GLASS_MODE], LiquidGlassMode.FULL),
@@ -84,6 +86,7 @@ class SettingsRepository(context: Context) {
             initialValue = AudioSettings(),
         )
 
+    fun setAppLanguage(language: AppLanguage) = update { it[KEY_APP_LANGUAGE] = language.name }
     fun setThemeMode(mode: ThemeMode) = update { it[KEY_THEME_MODE] = mode.name }
     fun setAccentStyle(style: AccentStyle) = update { it[KEY_ACCENT_STYLE] = style.name }
     fun setLiquidGlassMode(mode: LiquidGlassMode) = update { it[KEY_GLASS_MODE] = mode.name }
@@ -178,6 +181,7 @@ class SettingsRepository(context: Context) {
         if (raw == null) fallback else runCatching { enumValueOf<T>(raw) }.getOrDefault(fallback)
 
     companion object {
+        private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_ACCENT_STYLE = stringPreferencesKey("accent_style")
         private val KEY_GLASS_MODE = stringPreferencesKey("glass_mode")

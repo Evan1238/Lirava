@@ -27,6 +27,7 @@ import com.lirava.music.model.AccentStyle
 import com.lirava.music.model.AudioSettings
 import com.lirava.music.model.LiquidGlassMode
 import com.lirava.music.model.ThemeMode
+import java.util.Locale
 
 @Immutable
 data class LiravaThemeTokens(
@@ -135,12 +136,17 @@ fun LiravaTheme(
         )
     }
 
+    val isIndonesian = remember(settings.appLanguage, Locale.getDefault()) {
+        resolveIsIndonesian(settings.appLanguage)
+    }
+
     SystemBarAppearance(lightIcons = !isDark)
 
     CompositionLocalProvider(
         LocalLiravaTokens provides tokens,
         LocalReduceAnimations provides settings.reduceAnimations,
         LocalLiravaDisplayFontFamily provides displayFontFamily,
+        LocalIsIndonesian provides isIndonesian,
     ) {
         MaterialTheme(
             colorScheme = if (isDark) buildDarkColors(animatedAccent, onAccent)

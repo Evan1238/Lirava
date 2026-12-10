@@ -77,6 +77,7 @@ import com.lirava.music.designsystem.components.appleOverlayChrome
 import com.lirava.music.designsystem.components.bouncableClick
 import com.lirava.music.designsystem.theme.LiravaPalette
 import com.lirava.music.designsystem.theme.LocalLiravaTokens
+import com.lirava.music.designsystem.theme.tr
 import com.lirava.music.model.AlbumSummary
 import com.lirava.music.model.ArtistSummary
 import com.lirava.music.model.AudioQualityTier
@@ -85,22 +86,25 @@ import com.lirava.music.model.Track
 import com.lirava.music.model.TrackSource
 import com.lirava.music.model.UserPlaylist
 
-enum class LibrarySection(val label: String) {
-    FAVORITES("Favorites"),
-    DOWNLOADS("Downloads"),
-    PLAYLISTS("Playlists"),
-    HISTORY("History"),
-    SONGS("On Device"),
-    ALBUMS("Albums"),
-    ARTISTS("Artists"),
-    FOLDERS("Folders"),
+enum class LibrarySection(val label: String, val labelId: String) {
+    FAVORITES("Favorites", "Favorit"),
+    DOWNLOADS("Downloads", "Unduhan"),
+    PLAYLISTS("Playlists", "Daftar Putar"),
+    HISTORY("History", "Riwayat"),
+    SONGS("On Device", "Di Perangkat"),
+    ALBUMS("Albums", "Album"),
+    ARTISTS("Artists", "Artis"),
+    FOLDERS("Folders", "Folder"),
 }
 
-enum class LibrarySortOrder(val label: String) {
-    DEFAULT("Default"),
-    TITLE("Title A–Z"),
-    ARTIST("Artist A–Z"),
-    DURATION("Duration"),
+@Composable
+fun LibrarySection.localizedLabel(): String = tr(label, labelId)
+
+enum class LibrarySortOrder(val label: String, val labelId: String) {
+    DEFAULT("Default", "Bawaan"),
+    TITLE("Title A–Z", "Judul A–Z"),
+    ARTIST("Artist A–Z", "Artis A–Z"),
+    DURATION("Duration", "Durasi"),
 }
 
 fun sortLibraryTracks(tracks: List<Track>, order: LibrarySortOrder): List<Track> = when (order) {
@@ -198,7 +202,7 @@ fun LibraryScreen(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Library",
+                            text = tr("Library", "Koleksi"),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = LiravaPalette.AppleCrimson,
                         )
@@ -206,7 +210,7 @@ fun LibraryScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                 }
                 Text(
-                    text = activeSection?.label ?: "Library",
+                    text = activeSection?.localizedLabel() ?: tr("Library", "Koleksi"),
                     style = MaterialTheme.typography.displayLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.padding(start = 20.dp, end = 76.dp),
@@ -322,7 +326,7 @@ fun LibraryScreen(
                                 Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(5.dp))
                                 Text(
-                                    text = "Play",
+                                    text = tr("Play", "Putar"),
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                     color = Color.White,
                                 )
@@ -341,7 +345,7 @@ fun LibraryScreen(
                                 Icon(Icons.Rounded.Shuffle, null, tint = LiravaPalette.AppleCrimson, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(5.dp))
                                 Text(
-                                    text = "Shuffle",
+                                    text = tr("Shuffle", "Acak"),
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                     color = LiravaPalette.AppleCrimson,
                                 )
@@ -359,13 +363,13 @@ fun LibraryScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.Sort,
-                                contentDescription = "Sort",
+                                contentDescription = tr("Sort", "Urutkan"),
                                 tint = LiravaPalette.AppleCrimson,
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = sortOrder.label,
+                                text = tr(sortOrder.label, sortOrder.labelId),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -416,7 +420,7 @@ fun LibraryScreen(
                         )
                         Spacer(modifier = Modifier.width(14.dp))
                         Text(
-                            text = section.label,
+                            text = section.localizedLabel(),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Normal,
@@ -452,7 +456,7 @@ fun LibraryScreen(
             if (recentGridTracks.isNotEmpty()) {
                 item {
                     Text(
-                        text = "Recently Added",
+                        text = tr("Recently Added", "Baru Ditambahkan"),
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontSize = 21.sp,
                             fontWeight = FontWeight.Bold,

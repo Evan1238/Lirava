@@ -58,6 +58,7 @@ import com.lirava.music.data.db.ListeningStatsSummary
 import com.lirava.music.data.db.PinnedItem
 import com.lirava.music.data.db.PinnedKind
 import com.lirava.music.data.ytmusic.YtItem
+import com.lirava.music.designsystem.theme.tr
 import com.lirava.music.data.ytmusic.YtItemKind
 import com.lirava.music.data.ytmusic.YtShelf
 import com.lirava.music.designsystem.components.TrackArtwork
@@ -173,7 +174,7 @@ fun HomeScreen(
                     .padding(start = 20.dp, end = 76.dp, top = 14.dp, bottom = 10.dp),
             ) {
                 Text(
-                    text = "Home",
+                    text = tr("Home", "Beranda"),
                     style = MaterialTheme.typography.displayLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
@@ -233,7 +234,7 @@ fun HomeScreen(
                     ) {
                         Icon(Icons.Rounded.LibraryMusic, contentDescription = null, tint = tokens.accentColor, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(5.dp))
-                        Text("Import", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, softWrap = false, maxLines = 1)
+                        Text(tr("Import", "Impor"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, softWrap = false, maxLines = 1)
                     }
                     Row(
                         modifier = Modifier
@@ -255,7 +256,7 @@ fun HomeScreen(
         // Pinned Quick Access (Tracks & Playlists)
         if (pinnedItems.isNotEmpty()) {
             item {
-                SectionTitle(title = "Pinned")
+                SectionTitle(title = tr("Pinned", "Disematkan"))
                 Column(
                     modifier = Modifier.padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),

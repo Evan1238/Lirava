@@ -62,6 +62,7 @@ type LanAddress struct {
 // Settings holds persistent desktop playback and UI preferences.
 type Settings struct {
 	Theme            string    `json:"theme"`
+	Language         string    `json:"language"`
 	PureDirect       bool      `json:"pureDirect"`
 	Volume           int       `json:"volume"`
 	EqEnabled        bool      `json:"eqEnabled"`

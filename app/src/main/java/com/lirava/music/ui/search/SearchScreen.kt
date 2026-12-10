@@ -68,6 +68,7 @@ import com.lirava.music.data.ytmusic.YtSearchFilter
 import com.lirava.music.data.ytmusic.YtShelf
 import com.lirava.music.designsystem.components.TrackArtwork
 import com.lirava.music.designsystem.components.bouncableClick
+import com.lirava.music.designsystem.theme.tr
 import com.lirava.music.designsystem.theme.LocalLiravaTokens
 import com.lirava.music.model.Track
 import com.lirava.music.ui.library.TrackListRow
@@ -218,7 +219,7 @@ fun SearchScreen(
                     .padding(horizontal = 20.dp, vertical = 14.dp),
             ) {
                 Text(
-                    text = "Search",
+                    text = tr("Search", "Cari"),
                     style = MaterialTheme.typography.displayLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                     modifier = Modifier.padding(end = 56.dp),
@@ -245,7 +246,7 @@ fun SearchScreen(
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
                             Text(
-                                text = "YouTube Music & On Device...",
+                                text = tr("YouTube Music & On Device...", "YouTube Music & Perangkat..."),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = tokens.secondaryText,
                             )

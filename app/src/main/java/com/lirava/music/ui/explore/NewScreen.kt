@@ -42,6 +42,7 @@ import com.lirava.music.data.ytmusic.YtShelf
 import com.lirava.music.designsystem.components.TrackArtwork
 import com.lirava.music.designsystem.components.bouncableClick
 import com.lirava.music.designsystem.theme.LocalLiravaTokens
+import com.lirava.music.designsystem.theme.tr
 import com.lirava.music.model.Track
 
 @Composable
@@ -76,12 +77,12 @@ fun NewScreen(
             ) {
                 Column {
                     Text(
-                        text = "New",
+                        text = tr("New", "Baru"),
                         style = MaterialTheme.typography.displayLarge,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
-                        text = "Explore & New Releases",
+                        text = tr("Explore & New Releases", "Jelajahi & Rilisan Baru"),
                         style = MaterialTheme.typography.labelMedium,
                         color = tokens.secondaryText,
                     )
@@ -115,11 +116,11 @@ fun NewScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Explore Unavailable Offline",
+                            text = tr("Explore Unavailable Offline", "Jelajah Tidak Tersedia Offline"),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         )
                         Text(
-                            text = "Connect to the internet and tap Retry.",
+                            text = tr("Connect to the internet and tap Retry.", "Hubungkan ke internet lalu ketuk Coba Lagi."),
                             style = MaterialTheme.typography.bodyMedium,
                             color = tokens.secondaryText,
                         )
@@ -127,7 +128,7 @@ fun NewScreen(
                     Button(onClick = onRefresh, shape = RoundedCornerShape(12.dp)) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Retry")
+                        Text(tr("Retry", "Coba Lagi"))
                     }
                 }
             }

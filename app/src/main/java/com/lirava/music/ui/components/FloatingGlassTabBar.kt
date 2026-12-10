@@ -57,6 +57,7 @@ import com.lirava.music.designsystem.components.bouncableClick
 import com.lirava.music.designsystem.icons.AppleSfIcons
 import com.lirava.music.designsystem.theme.LocalLiravaTokens
 import com.lirava.music.designsystem.theme.LocalReduceAnimations
+import com.lirava.music.designsystem.theme.tr
 import com.lirava.music.model.LiquidGlassMode
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -64,13 +65,17 @@ import kotlin.math.roundToInt
 
 enum class LiravaTab(
     val label: String,
+    val labelId: String,
     val icon: ImageVector,
 ) {
-    HOME("Home", AppleSfIcons.HomeFill),
-    NEW("New", AppleSfIcons.NewGridFill),
-    LIBRARY("Library", AppleSfIcons.LibraryStack),
-    SEARCH("Search", Icons.Rounded.Search),
+    HOME("Home", "Beranda", AppleSfIcons.HomeFill),
+    NEW("New", "Baru", AppleSfIcons.NewGridFill),
+    LIBRARY("Library", "Koleksi", AppleSfIcons.LibraryStack),
+    SEARCH("Search", "Cari", Icons.Rounded.Search),
 }
+
+@Composable
+fun LiravaTab.localizedLabel(): String = tr(label, labelId)
 
 internal val PILL_TABS = listOf(LiravaTab.HOME, LiravaTab.NEW, LiravaTab.LIBRARY)
 
@@ -337,15 +342,16 @@ internal fun FloatingGlassTabPillContent(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
+                        val tabLabel = tab.localizedLabel()
                         Icon(
                             imageVector = tab.icon,
-                            contentDescription = tab.label,
+                            contentDescription = tabLabel,
                             tint = contentColor,
                             modifier = Modifier.size(21.dp),
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = tab.label,
+                            text = tabLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.5.sp,
                                 lineHeight = 13.sp,
