@@ -13,6 +13,17 @@ data class ChangelogRelease(
 object LiravaChangelog {
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
+            version = "v2.2.0",
+            date = "2026-12-10",
+            headline = "Bahasa Indonesia Localization & Silky-Smooth Synced Lyrics Engine",
+            highlights = listOf(
+                "Full Bahasa Indonesia & English Support (`AppLanguage`, Android `values-id`/`values-in`, Desktop `i18n.js`): Switch between System Default, English, and Bahasa Indonesia live in Settings across mobile and desktop.",
+                "Jitter-Free Synced Lyrics (`SyncedLyricsPanel` & Desktop Lyrics): Isolates active word highlights on a throttled drift-corrected frame clock, removes layout reflow and heavy blur overhead, and uses critically damped spring/rAF cubic-out scrolling.",
+                "Lirava Desktop Light Mode, Playlist UI & `mpv` Playback Fixes: Fixed playlist header/table contrast in light mode, resolved audio playback edge cases, and rebuilt Linux & Windows x64 packages.",
+                "Automated Localization & Binary-Search Verification (`AppLocalizationAndLyricsTest`): Added unit tests covering locale resolution and O(log n) lyric line lookup boundaries.",
+            ),
+        ),
+        ChangelogRelease(
             version = "v2.1.0",
             date = "2026-12-09",
             headline = "Open-Source Security Hardening, In-App Auto-Updater & 100% English UI",

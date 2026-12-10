@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${LIRAVA_VERSION:-2.1.0}"
+VERSION="${LIRAVA_VERSION:-2.2.0}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DESKTOP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 DIST_DIR="$DESKTOP_DIR/dist"

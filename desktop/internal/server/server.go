@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	AppVersion       = "2.1.0"
+	AppVersion       = "2.2.0"
 	DefaultHTTPPort  = 48731
 	MaxUploadBytes   = 250 * 1024 * 1024
 )
