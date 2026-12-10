@@ -1161,29 +1161,49 @@ func (e *Engine) ResolveStream(ctx context.Context, id, source string) (model.St
 	return model.StreamResolveResponse{}, fmt.Errorf("unable to resolve online stream for %s", id)
 }
 
-// ProxyAudioStream proxies an upstream audio URL to the browser with HTTP Range support and CORS headers.
+// ProxyAudioStream proxies an upstream audio URL to the browser with HTTP Range support, CORS headers, and 403 cache invalidation retry.
 func (e *Engine) ProxyAudioStream(w http.ResponseWriter, r *http.Request, id, source string) {
-	resolved, err := e.ResolveStream(r.Context(), id, source)
-	if err != nil || resolved.StreamURL == "" {
-		http.Error(w, "Stream unavailable", http.StatusBadGateway)
-		return
-	}
-
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, resolved.StreamURL, nil)
-	if err != nil {
-		http.Error(w, "Invalid stream URL", http.StatusBadGateway)
-		return
-	}
-	for k, v := range resolved.Headers {
-		req.Header.Set(k, v)
-	}
-	if rng := r.Header.Get("Range"); rng != "" {
-		req.Header.Set("Range", rng)
-	}
-
 	proxyClient := &http.Client{Timeout: 0}
-	resp, err := proxyClient.Do(req)
-	if err != nil {
+	isYT := strings.HasPrefix(id, "yt:") || strings.HasPrefix(id, "ytmusic://") || source == string(model.TrackSourceYouTubeMusic)
+
+	var resp *http.Response
+	var resolved model.StreamResolveResponse
+	var err error
+
+	for attempt := 0; attempt < 2; attempt++ {
+		resolved, err = e.ResolveStream(r.Context(), id, source)
+		if err != nil || resolved.StreamURL == "" {
+			http.Error(w, "Stream unavailable", http.StatusBadGateway)
+			return
+		}
+		method := http.MethodGet
+		if r.Method == http.MethodHead {
+			method = http.MethodHead
+		}
+		req, reqErr := http.NewRequestWithContext(r.Context(), method, resolved.StreamURL, nil)
+		if reqErr != nil {
+			http.Error(w, "Invalid stream URL", http.StatusBadGateway)
+			return
+		}
+		for k, v := range resolved.Headers {
+			req.Header.Set(k, v)
+		}
+		if rng := r.Header.Get("Range"); rng != "" {
+			req.Header.Set("Range", rng)
+		}
+		resp, err = proxyClient.Do(req)
+		if err != nil {
+			http.Error(w, "Upstream stream error", http.StatusBadGateway)
+			return
+		}
+		if (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusGone) && isYT && attempt == 0 {
+			resp.Body.Close()
+			e.YTMusic.InvalidateStreamCache(id)
+			continue
+		}
+		break
+	}
+	if resp == nil {
 		http.Error(w, "Upstream stream error", http.StatusBadGateway)
 		return
 	}
@@ -1194,12 +1214,17 @@ func (e *Engine) ProxyAudioStream(w http.ResponseWriter, r *http.Request, id, so
 			w.Header().Set(hdr, v)
 		}
 	}
+	if w.Header().Get("Accept-Ranges") == "" && (w.Header().Get("Content-Length") != "" || w.Header().Get("Content-Range") != "") {
+		w.Header().Set("Accept-Ranges", "bytes")
+	}
 	if w.Header().Get("Content-Type") == "" && resolved.MimeType != "" {
 		w.Header().Set("Content-Type", resolved.MimeType)
 	}
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, resp.Body)
+	if r.Method != http.MethodHead {
+		_, _ = io.Copy(w, resp.Body)
+	}
 }
 
 // FetchSyncedLyrics fetches synced or plain lyrics from LRCLIB.

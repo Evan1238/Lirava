@@ -126,23 +126,30 @@ export function formatMetaLine(track) {
   return parts.join(' - ');
 }
 
-export async function resolveWebAudioStream(track) {
+export function resolveWebAudioStream(track) {
   if (!track) return null;
-  if (track.source === 'LOCAL' || String(track.contentUri || '').startsWith('file://') || String(track.contentUri || '').startsWith('/')) {
+  const uri = String(track.contentUri || '');
+  if (track.source === 'LOCAL' || uri.startsWith('file://') || uri.startsWith('/')) {
     return `/api/stream/${encodeURIComponent(track.id)}`;
   }
-  try {
+  if (track.id && (
+    track.source === 'YOUTUBE_MUSIC' ||
+    track.source === 'HIRES_ONLINE' ||
+    track.id.startsWith('yt:') ||
+    track.id.startsWith('rp:') ||
+    track.id.startsWith('audius:') ||
+    track.id.startsWith('jiosaavn:') ||
+    track.id.startsWith('archive:') ||
+    uri.startsWith('ytmusic://')
+  )) {
     const q = new URLSearchParams({
-      id: track.id || '',
-      source: track.source || 'HIRES_ONLINE',
+      id: track.id,
+      source: track.source || (track.id.startsWith('yt:') || uri.startsWith('ytmusic://') ? 'YOUTUBE_MUSIC' : 'HIRES_ONLINE'),
+      raw: '1',
     });
-    const res = await api(`/api/online/stream?${q.toString()}`);
-    if (res.proxyUrl) return res.proxyUrl;
-    if (res.streamUrl) return res.streamUrl;
-  } catch (_) {
-    // Fallback to direct URI if online resolver rejects
+    return `/api/online/stream?${q.toString()}`;
   }
-  return track.contentUri || null;
+  return uri || null;
 }
 
 export function sampleArtworkMesh(artUrl, targetEl) {

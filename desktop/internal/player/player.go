@@ -40,7 +40,9 @@ type Engine struct {
 	proc     *exec.Cmd
 	sockPath string
 	ipc      io.ReadWriteCloser
+	ipcReady chan struct{}
 	reqID    int
+	loadGen  uint64
 	pending  map[int]chan map[string]any
 	disposed bool
 
@@ -93,10 +95,18 @@ func (e *Engine) EnsureEngineMode() {
 	e.mu.Lock()
 	wantMpv := e.useMpvLocked()
 	hasProc := e.proc != nil
+	hasTrack := e.currentIndex >= 0 && e.currentIndex < len(e.queue)
+	playing := e.isPlaying
+	idx := e.currentIndex
+	pos := e.positionMs
 	e.mu.Unlock()
 
 	if wantMpv && !hasProc {
 		go e.startMpv()
+		if hasTrack && playing {
+			e.PlayIndex(idx, pos, true, "", nil)
+			return
+		}
 	} else if !wantMpv && hasProc {
 		e.stopMpv()
 	}
@@ -112,6 +122,8 @@ func (e *Engine) startMpv() {
 	sock := mpvSocketPath()
 	cleanupMpvSocket(sock)
 	e.sockPath = sock
+	readyCh := make(chan struct{})
+	e.ipcReady = readyCh
 	s := e.store.Settings()
 
 	ao := "pipewire,alsa,pulse"
@@ -138,13 +150,14 @@ func (e *Engine) startMpv() {
 	}
 	cmd := exec.Command(e.mpvPath, args...)
 	if err := cmd.Start(); err != nil {
+		close(readyCh)
 		e.mu.Unlock()
 		return
 	}
 	e.proc = cmd
 	e.mu.Unlock()
 
-	go e.connectIPCRetry(sock)
+	go e.connectIPCRetry(sock, readyCh)
 
 	_ = cmd.Wait()
 	e.mu.Lock()
@@ -153,6 +166,14 @@ func (e *Engine) startMpv() {
 		e.ipc = nil
 	}
 	e.proc = nil
+	if e.ipcReady == readyCh {
+		select {
+		case <-readyCh:
+		default:
+			close(readyCh)
+		}
+		e.ipcReady = nil
+	}
 	shouldRestart := !e.disposed && e.useMpvLocked()
 	e.mu.Unlock()
 	cleanupMpvSocket(sock)
@@ -168,10 +189,19 @@ func (e *Engine) stopMpv() {
 	ipc := e.ipc
 	proc := e.proc
 	sock := e.sockPath
+	readyCh := e.ipcReady
 	e.ipc = nil
 	e.proc = nil
+	e.ipcReady = nil
 	e.mu.Unlock()
 
+	if readyCh != nil {
+		select {
+		case <-readyCh:
+		default:
+			close(readyCh)
+		}
+	}
 	if ipc != nil {
 		_ = ipc.Close()
 	}
@@ -181,11 +211,22 @@ func (e *Engine) stopMpv() {
 	cleanupMpvSocket(sock)
 }
 
-func (e *Engine) connectIPCRetry(sock string) {
+func (e *Engine) connectIPCRetry(sock string, readyCh chan struct{}) {
+	closeReady := func() {
+		if readyCh == nil {
+			return
+		}
+		select {
+		case <-readyCh:
+		default:
+			close(readyCh)
+		}
+	}
 	for attempt := 0; attempt < 40; attempt++ {
 		e.mu.Lock()
 		if e.disposed || e.sockPath != sock {
 			e.mu.Unlock()
+			closeReady()
 			return
 		}
 		e.mu.Unlock()
@@ -202,11 +243,61 @@ func (e *Engine) connectIPCRetry(sock string) {
 			e.observeProperty(5, "audio-params")
 			e.observeProperty(6, "audio-bitrate")
 			e.applyAudioChain()
+			closeReady()
 			e.readIPCLoop(conn)
 			return
 		}
-		time.Sleep(90 * time.Millisecond)
+		time.Sleep(80 * time.Millisecond)
 	}
+	closeReady()
+}
+
+func (e *Engine) waitForMpvIPC(timeout time.Duration) bool {
+	e.mu.Lock()
+	if e.ipc != nil {
+		e.mu.Unlock()
+		return true
+	}
+	if !e.useMpvLocked() || e.disposed {
+		e.mu.Unlock()
+		return false
+	}
+	needStart := e.proc == nil
+	ch := e.ipcReady
+	e.mu.Unlock()
+
+	if needStart {
+		go e.startMpv()
+	}
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		e.mu.Lock()
+		hasIPC := e.ipc != nil
+		ch = e.ipcReady
+		disposed := e.disposed || !e.useMpvLocked()
+		e.mu.Unlock()
+		if hasIPC {
+			return true
+		}
+		if disposed {
+			return false
+		}
+		if ch != nil {
+			select {
+			case <-ch:
+				e.mu.Lock()
+				hasIPC = e.ipc != nil
+				e.mu.Unlock()
+				return hasIPC
+			case <-time.After(80 * time.Millisecond):
+			}
+		} else {
+			time.Sleep(40 * time.Millisecond)
+		}
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.ipc != nil
 }
 
 func (e *Engine) readIPCLoop(conn io.ReadWriteCloser) {
@@ -267,6 +358,15 @@ func (e *Engine) handleIPCMessage(msg map[string]any) {
 		e.emitState()
 		return
 	}
+	if ev == "end-file" {
+		if reason, _ := msg["reason"].(string); reason == "error" {
+			e.mu.Lock()
+			e.isPlaying = false
+			e.mu.Unlock()
+			e.emitState()
+		}
+		return
+	}
 	if ev != "property-change" {
 		return
 	}
@@ -279,6 +379,16 @@ func (e *Engine) handleIPCMessage(msg map[string]any) {
 				pos = 0
 			}
 			e.mu.Lock()
+			isLiveStream := e.currentIndex >= 0 && e.currentIndex < len(e.queue) && strings.HasPrefix(e.queue[e.currentIndex].ID, "rp:")
+			if isLiveStream {
+				// Radio Paradise Ogg FLAC embeds 60+ hour broadcast epoch timestamps; keep UI cleanly inside live elapsed range
+				if e.durationMs > 0 {
+					e.durationMs = 0
+				}
+				if pos > 8*3600*1000 {
+					pos = 0
+				}
+			}
 			e.positionMs = pos
 			dur := e.durationMs
 			playing := e.isPlaying
@@ -291,7 +401,12 @@ func (e *Engine) handleIPCMessage(msg map[string]any) {
 	case "duration":
 		if sec, ok := msg["data"].(float64); ok && sec > 0 {
 			e.mu.Lock()
-			e.durationMs = int64(sec * 1000)
+			isLiveStream := e.currentIndex >= 0 && e.currentIndex < len(e.queue) && strings.HasPrefix(e.queue[e.currentIndex].ID, "rp:")
+			if isLiveStream {
+				e.durationMs = 0
+			} else {
+				e.durationMs = int64(sec * 1000)
+			}
 			e.mu.Unlock()
 			e.emitState()
 		}
@@ -397,7 +512,7 @@ func (e *Engine) resolvePlayableURL(track model.Track, resolvedStreamURL string,
 	if strings.HasPrefix(resolvedStreamURL, "http://") || strings.HasPrefix(resolvedStreamURL, "https://") {
 		return resolvedStreamURL, headers
 	}
-	uri := track.ContentURI
+	uri := strings.TrimSpace(track.ContentURI)
 	if strings.HasPrefix(uri, "file://") {
 		p := strings.TrimPrefix(uri, "file://")
 		if runtime.GOOS == "windows" && len(p) > 2 && p[0] == '/' && p[2] == ':' {
@@ -405,15 +520,55 @@ func (e *Engine) resolvePlayableURL(track model.Track, resolvedStreamURL string,
 		}
 		return p, nil
 	}
-	if strings.HasPrefix(uri, "ytmusic://") && e.online != nil {
-		vid := strings.TrimPrefix(uri, "ytmusic://")
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	if strings.HasPrefix(uri, "/") {
+		return uri, nil
+	}
+	if e.online != nil && (strings.HasPrefix(uri, "ytmusic://") ||
+		strings.HasPrefix(track.ID, "yt:") ||
+		track.Source == model.TrackSourceYouTubeMusic ||
+		strings.HasPrefix(track.ID, "rp:") ||
+		strings.HasPrefix(track.ID, "audius:")) {
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
-		if res, err := e.online.YTMusic.ResolveStream(ctx, vid); err == nil && res != nil {
-			return res.URL, res.Headers
+		if res, err := e.online.ResolveStream(ctx, track.ID, string(track.Source)); err == nil && res.StreamURL != "" {
+			return res.StreamURL, res.Headers
 		}
 	}
 	return uri, headers
+}
+
+func (e *Engine) loadIntoMpv(gen uint64, targetURL string, hdrs map[string]string, autoPlay bool) {
+	if targetURL == "" {
+		return
+	}
+	if !e.waitForMpvIPC(3 * time.Second) {
+		return
+	}
+	e.mu.Lock()
+	stale := e.loadGen != gen || e.disposed || !e.useMpvLocked()
+	e.mu.Unlock()
+	if stale {
+		return
+	}
+
+	ua := "LiravaDesktop/2.1"
+	var headerList []string
+	for k, v := range hdrs {
+		if strings.EqualFold(k, "User-Agent") {
+			if strings.TrimSpace(v) != "" {
+				ua = strings.TrimSpace(v)
+			}
+			continue
+		}
+		headerList = append(headerList, fmt.Sprintf("%s: %s", k, v))
+	}
+	if headerList == nil {
+		headerList = []string{}
+	}
+	e.sendCommand("set_property", "user-agent", ua)
+	e.sendCommand("set_property", "http-header-fields", headerList)
+	e.sendCommand("loadfile", targetURL, "replace")
+	e.sendCommand("set_property", "pause", !autoPlay)
 }
 
 // PlayTracks replaces the queue and starts playback at startIndex.
@@ -454,24 +609,18 @@ func (e *Engine) PlayIndex(index int, startMs int64, autoPlay bool, resolvedStre
 	e.pendingAutoPlay = autoPlay
 	e.isPlaying = autoPlay
 	e.suppressEofUntil = time.Now().Add(1200 * time.Millisecond)
+	e.loadGen++
+	gen := e.loadGen
 	useMpv := e.useMpvLocked()
 	e.mu.Unlock()
 
 	e.store.RecordPlay(track)
 
 	if useMpv {
-		targetURL, hdrs := e.resolvePlayableURL(track, resolvedStreamURL, headers)
-		if targetURL != "" {
-			if len(hdrs) > 0 {
-				var list []string
-				for k, v := range hdrs {
-					list = append(list, fmt.Sprintf("%s: %s", k, v))
-				}
-				e.sendCommand("set_property", "http-header-fields", list)
-			}
-			e.sendCommand("loadfile", targetURL, "replace")
-			e.sendCommand("set_property", "pause", !autoPlay)
-		}
+		go func() {
+			targetURL, hdrs := e.resolvePlayableURL(track, resolvedStreamURL, headers)
+			e.loadIntoMpv(gen, targetURL, hdrs, autoPlay)
+		}()
 	}
 
 	e.emitState()

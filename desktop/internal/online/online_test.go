@@ -149,3 +149,25 @@ func TestStripEmojisRegionalFilterAndArtProxyFallback(t *testing.T) {
 		t.Fatalf("expected 200 SVG fallback, got code=%d ctype=%q", rec.Code, rec.Header().Get("Content-Type"))
 	}
 }
+
+func TestPickProgressiveAndAdaptiveFormatsAndCacheInvalidation(t *testing.T) {
+	prog := online.PickBestProgressiveFormat([]any{
+		map[string]any{"itag": 18, "url": "https://example.com/18.mp4", "mimeType": "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"", "bitrate": 450000},
+		map[string]any{"itag": 22, "url": "https://example.com/22.mp4", "mimeType": "video/mp4", "bitrate": 1200000},
+	})
+	if prog == nil || prog.Itag != 18 || prog.URL != "https://example.com/18.mp4" {
+		t.Fatalf("expected progressive itag=18, got %+v", prog)
+	}
+
+	adap := online.PickBestAdaptiveAudioFormat([]any{
+		map[string]any{"itag": 251, "url": "https://example.com/251.webm", "mimeType": "audio/webm; codecs=\"opus\"", "bitrate": 140000},
+		map[string]any{"itag": 140, "url": "https://example.com/140.m4a", "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "bitrate": 128000},
+	})
+	if adap == nil || adap.Itag != 140 {
+		t.Fatalf("expected M4A itag=140 preference, got %+v", adap)
+	}
+
+	yt := online.NewYtMusicClient(nil)
+	yt.InvalidateStreamCache("yt:abc123")
+	yt.InvalidateStreamCache("ytmusic://abc123")
+}

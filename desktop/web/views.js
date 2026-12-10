@@ -17,6 +17,23 @@ function playingEqHtml(isPlaying) {
   return `<span class="am-eq-anim ${isPlaying ? '' : 'is-paused'}" aria-hidden="true"><span></span><span></span><span></span></span>`;
 }
 
+function shelfHeaderHtml(title, shelfId, extraRight = '') {
+  return `
+    <div class="am-section-top">
+      <h2 class="am-h2" style="margin:0;">${esc(title)}</h2>
+      <div class="am-btn-row">
+        ${extraRight}
+        <div class="am-shelf-nav">
+          <button type="button" class="am-shelf-arrow" data-shelf-prev="${esc(shelfId)}" aria-label="Scroll ${esc(title)} left" title="Previous">${ICONS.backChevron}</button>
+          <button type="button" class="am-shelf-arrow" data-shelf-next="${esc(shelfId)}" aria-label="Scroll ${esc(title)} right" title="Next">
+            <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m7.5 4.5 5.5 5.5-5.5 5.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 export function renderStateBox({ title, desc, actionLabel, actionId, retryTab }) {
   return `
     <div class="am-state-box">
@@ -82,7 +99,7 @@ export function groupByArtist(tracks, registerTrack) {
   return Array.from(map.values()).sort((a, b) => a.artist.localeCompare(b.artist));
 }
 
-function cardArtMarkup(item, size = 172, highPriority = false, eager = false) {
+function cardArtMarkup(item, size = 176, highPriority = false, eager = false) {
   const uri = item?.artworkUri;
   if (uri && !uri.startsWith('preview://') && !uri.startsWith('content://')) {
     const priority = highPriority ? 'fetchpriority="high"' : (eager ? 'loading="eager"' : 'loading="lazy"');
@@ -91,12 +108,10 @@ function cardArtMarkup(item, size = 172, highPriority = false, eager = false) {
   return ICONS.note;
 }
 
-function renderCatalogItemCard(item, registerTrack, isFirstHero = false, eager = false) {
-  if (item.track) registerTrack(item.track);
-  else if (item.id && (item.contentUri || item.videoId)) registerTrack(item);
+function catalogPayload(item) {
   const title = item.title || item.album || 'Untitled';
   const sub = item.subtitle || item.artist || '';
-  const payload = esc(JSON.stringify({
+  return esc(JSON.stringify({
     id: item.browseId || item.id,
     kind: item.kind || (item.track || item.contentUri ? 'SONG' : 'ALBUM'),
     source: item.source || 'YOUTUBE_MUSIC',
@@ -105,14 +120,24 @@ function renderCatalogItemCard(item, registerTrack, isFirstHero = false, eager =
     artworkUri: item.artworkUri || null,
     track: item.track || (item.contentUri ? item : null),
   }));
+}
+
+function renderCatalogItemCard(item, registerTrack, isFirstHero = false, eager = false) {
+  if (item.track) registerTrack(item.track);
+  else if (item.id && (item.contentUri || item.videoId)) registerTrack(item);
+  const title = item.title || item.album || 'Untitled';
+  const sub = item.subtitle || item.artist || '';
+  const payload = catalogPayload(item);
 
   return `
     <div class="am-album-card" data-catalog-card="${payload}">
-      <button type="button" class="am-cover-wrap" data-open-catalog="${payload}" aria-label="Open ${esc(title)}">
-        ${cardArtMarkup(item, 172, isFirstHero, eager)}
-        <span class="am-cover-play" data-play-catalog="${payload}" aria-hidden="true">${ICONS.playSmall}</span>
-      </button>
-      <button type="button" class="am-album-card" data-open-catalog="${payload}" style="gap:2px;">
+      <div class="am-cover-wrap">
+        <button type="button" class="am-cover-trigger" data-open-catalog="${payload}" aria-label="Open ${esc(title)}">
+          ${cardArtMarkup(item, 176, isFirstHero, eager)}
+        </button>
+        <button type="button" class="am-cover-play" data-play-catalog="${payload}" aria-label="Play ${esc(title)}">${ICONS.playSmall}</button>
+      </div>
+      <button type="button" class="am-card-text-btn" data-open-catalog="${payload}">
         <span class="am-card-title">${esc(title)}</span>
         <span class="am-card-sub">${esc(sub)}</span>
       </button>
@@ -177,7 +202,7 @@ export function renderTrackTable(tracks, state, { listKey, allowRemoveFromPlayli
                 </td>
                 <td>
                   <div class="am-title-wrap">
-                    <div class="am-title-thumb">${artImgMarkup(tr, 30)}</div>
+                    <div class="am-title-thumb">${artImgMarkup(tr, 32)}</div>
                     <button type="button" class="am-title-cell" data-play-list="${esc(listKey)}" data-play-idx="${idx}" style="border:none;background:transparent;padding:0;text-align:left;">
                       ${esc(tr.title || 'Untitled')}
                     </button>
@@ -185,7 +210,7 @@ export function renderTrackTable(tracks, state, { listKey, allowRemoveFromPlayli
                 </td>
                 <td style="color:var(--text-secondary);">${esc(tr.artist || 'Unknown Artist')}</td>
                 <td style="color:var(--text-secondary);">${esc(tr.album || 'Singles')}</td>
-                <td class="am-format-cell"><span class="am-lossless-pill">${esc(qual)}</span></td>
+                <td class="am-format-cell"><span class="am-lossless-badge">${esc(qual)}</span></td>
                 <td class="tabular" style="text-align:right;color:var(--text-secondary);">${fmtTime(tr.durationMs)}</td>
                 <td style="text-align:right;">
                   <div class="am-row-actions">
@@ -217,13 +242,12 @@ export function renderHomeView(state) {
     <div class="am-view-header">
       <div>
         <h1 class="am-h1">Home</h1>
-        <p class="am-view-sub">Curated lossless radio, recent playback, and online discovery.</p>
       </div>
     </div>
   `;
 
   if (state.onlineStatus.home === 'loading') {
-    return header + renderLoadingSkeleton('Loading Home catalog...');
+    return header + renderLoadingSkeleton('Loading Apple Music Home...');
   }
   if (state.onlineStatus.home === 'error' && !state.onlineHome) {
     return header + renderStateBox({
@@ -243,32 +267,43 @@ export function renderHomeView(state) {
 
   let html = header;
 
-  if (hero.length > 0) {
+  // Build tall macOS Top Picks for You row (combining hero picks + top curated shelf items up to 6 cards)
+  const pickPool = [...hero];
+  for (const sh of shelves) {
+    for (const it of (sh.items || [])) {
+      if (pickPool.length >= 6) break;
+      if (!pickPool.some((p) => (p.browseId || p.id) === (it.browseId || it.id))) {
+        pickPool.push({ ...it, badge: sh.title });
+      }
+    }
+    if (pickPool.length >= 6) break;
+  }
+
+  if (pickPool.length > 0) {
     html += `
-      <section class="am-section" aria-label="Top Picks">
-        <h2 class="am-h2">Top Picks for You</h2>
-        <div class="am-hero-grid">
-          ${hero.slice(0, 2).map((item, idx) => {
-            const payload = esc(JSON.stringify({
-              id: item.browseId || item.id,
-              kind: item.kind || 'PLAYLIST',
-              source: item.source || 'YOUTUBE_MUSIC',
-              title: item.title,
-              subtitle: item.subtitle,
-              artworkUri: item.artworkUri || null,
-              track: item.track || null,
-            }));
+      <section class="am-section" aria-label="Top Picks for You">
+        ${shelfHeaderHtml('Top Picks for You', 'shelf-top-picks')}
+        <div class="am-picks-row" id="shelf-top-picks">
+          ${pickPool.map((item, idx) => {
+            if (item.track) reg(item.track);
+            const payload = catalogPayload(item);
+            const eyebrow = item.badge || (item.kind === 'PLAYLIST' ? 'Made for You' : 'Featured Release');
             return `
-              <button type="button" class="am-hero-card" data-open-catalog="${payload}">
-                <div class="am-hero-media">
-                  ${cardArtMarkup(item, 420, idx === 0, true)}
-                  <div class="am-hero-scrim">
-                    <div class="am-hero-kicker">${esc(item.badge || 'Featured')}</div>
-                    <div class="am-hero-title">${esc(item.title)}</div>
-                    <div class="am-hero-sub">${esc(item.subtitle || '')}</div>
+              <div class="am-pick-wrap">
+                <div class="am-pick-eyebrow">${esc(eyebrow)}</div>
+                <div class="am-pick-card" data-catalog-card="${payload}">
+                  <div class="am-pick-media">
+                    <button type="button" class="am-cover-trigger" data-open-catalog="${payload}" aria-label="Open ${esc(item.title)}">
+                      ${cardArtMarkup(item, 224, idx === 0, idx < 4)}
+                    </button>
+                    <button type="button" class="am-cover-play" data-play-catalog="${payload}" aria-label="Play ${esc(item.title)}">${ICONS.playSmall}</button>
                   </div>
+                  <button type="button" class="am-pick-plate am-card-text-btn" data-open-catalog="${payload}">
+                    <span class="am-pick-title">${esc(item.title || 'Featured')}</span>
+                    <span class="am-pick-sub">${esc(item.subtitle || '')}</span>
+                  </button>
                 </div>
-              </button>
+              </div>
             `;
           }).join('')}
         </div>
@@ -280,16 +315,20 @@ export function renderHomeView(state) {
     state.tempLists.recentHome = recentTracks;
     html += `
       <section class="am-section" aria-label="Recently Played">
-        <h2 class="am-h2">Recently Played</h2>
-        <div class="am-shelf">
+        ${shelfHeaderHtml('Recently Played', 'shelf-recent-home')}
+        <div class="am-shelf" id="shelf-recent-home">
           ${recentTracks.map((tr, i) => `
             <div class="am-album-card">
-              <button type="button" class="am-cover-wrap" data-play-list="recentHome" data-play-idx="${i}" aria-label="Play ${esc(tr.title)}">
-                ${artImgMarkup(tr, 172)}
-                <span class="am-cover-play" aria-hidden="true">${ICONS.playSmall}</span>
+              <div class="am-cover-wrap">
+                <button type="button" class="am-cover-trigger" data-play-list="recentHome" data-play-idx="${i}" aria-label="Play ${esc(tr.title)}">
+                  ${artImgMarkup(tr, 176, false, i < 5)}
+                </button>
+                <button type="button" class="am-cover-play" data-play-list="recentHome" data-play-idx="${i}" aria-label="Play ${esc(tr.title)}">${ICONS.playSmall}</button>
+              </div>
+              <button type="button" class="am-card-text-btn" data-play-list="recentHome" data-play-idx="${i}">
+                <span class="am-card-title">${esc(tr.title)}</span>
+                <span class="am-card-sub">${esc(tr.artist)}</span>
               </button>
-              <span class="am-card-title">${esc(tr.title)}</span>
-              <span class="am-card-sub">${esc(tr.artist)}</span>
             </div>
           `).join('')}
         </div>
@@ -300,20 +339,21 @@ export function renderHomeView(state) {
   if (localAlbums.length > 0) {
     html += `
       <section class="am-section" aria-label="From Your Library">
-        <div class="am-section-top">
-          <h2 class="am-h2" style="margin:0;">From Your Library</h2>
-          <button type="button" class="am-btn" data-go-tab="albums">See All</button>
-        </div>
-        <div class="am-shelf">
+        ${shelfHeaderHtml('From Your Library', 'shelf-local-albums', `<button type="button" class="am-btn" data-go-tab="albums">See All</button>`)}
+        <div class="am-shelf" id="shelf-local-albums">
           ${localAlbums.map((alb, idx) => `
-            <button type="button" class="am-album-card" data-open-album="${esc(alb.key)}">
+            <div class="am-album-card">
               <div class="am-cover-wrap">
-                ${alb.artworkUri ? `<img src="${esc(alb.artworkUri)}" width="172" height="172" alt="${esc(alb.album)}" loading="${idx < 6 ? 'eager' : 'lazy'}" onerror="window.__liravaArtFallback(this)" />` : ICONS.note}
-                <span class="am-cover-play" aria-hidden="true">${ICONS.playSmall}</span>
+                <button type="button" class="am-cover-trigger" data-open-album="${esc(alb.key)}" aria-label="Open ${esc(alb.album)}">
+                  ${alb.artworkUri ? `<img src="${esc(alb.artworkUri)}" width="176" height="176" alt="${esc(alb.album)}" loading="${idx < 6 ? 'eager' : 'lazy'}" onerror="window.__liravaArtFallback(this)" />` : ICONS.note}
+                </button>
+                <button type="button" class="am-cover-play" data-open-album="${esc(alb.key)}" aria-label="Open ${esc(alb.album)}">${ICONS.playSmall}</button>
               </div>
-              <span class="am-card-title">${esc(alb.album)}</span>
-              <span class="am-card-sub">${esc(alb.artist)}</span>
-            </button>
+              <button type="button" class="am-card-text-btn" data-open-album="${esc(alb.key)}">
+                <span class="am-card-title">${esc(alb.album)}</span>
+                <span class="am-card-sub">${esc(alb.artist)}</span>
+              </button>
+            </div>
           `).join('')}
         </div>
       </section>
@@ -322,10 +362,11 @@ export function renderHomeView(state) {
 
   shelves.forEach((shelf, shelfIdx) => {
     if (!shelf.items || shelf.items.length === 0) return;
+    const shelfId = `shelf-online-${shelfIdx}`;
     html += `
       <section class="am-section">
-        <h2 class="am-h2">${esc(shelf.title)}</h2>
-        <div class="am-shelf">
+        ${shelfHeaderHtml(shelf.title, shelfId)}
+        <div class="am-shelf" id="${shelfId}">
           ${shelf.items.map((item, itemIdx) => renderCatalogItemCard(item, reg, false, shelfIdx === 0 && itemIdx < 6)).join('')}
         </div>
       </section>
@@ -359,7 +400,7 @@ export function renderHomeView(state) {
     `;
   }
 
-  if (hero.length === 0 && shelves.length === 0 && recentTracks.length === 0 && localAlbums.length === 0 && radioStations.length === 0) {
+  if (pickPool.length === 0 && shelves.length === 0 && recentTracks.length === 0 && localAlbums.length === 0 && radioStations.length === 0) {
     html += renderStateBox({
       title: 'Your Music Stage Is Ready',
       desc: 'Add local music folders or browse lossless radio stations to start playing.',
@@ -377,7 +418,6 @@ export function renderNewView(state) {
     <div class="am-view-header">
       <div>
         <h1 class="am-h1">New</h1>
-        <p class="am-view-sub">Featured releases, editorial playlists, and top charts.</p>
       </div>
     </div>
   `;
@@ -405,27 +445,16 @@ export function renderNewView(state) {
   if (banners.length > 0) {
     html += `
       <section class="am-section">
-        <h2 class="am-h2">Featured Releases</h2>
-        <div class="am-hero-grid">
+        <div class="am-editorial-grid">
           ${banners.slice(0, 2).map((b, idx) => {
-            const payload = esc(JSON.stringify({
-              id: b.browseId || b.id,
-              kind: b.kind || 'ALBUM',
-              source: b.source || 'YOUTUBE_MUSIC',
-              title: b.title,
-              subtitle: b.subtitle,
-              artworkUri: b.artworkUri || null,
-              track: b.track || null,
-            }));
+            const payload = catalogPayload(b);
             return `
-              <button type="button" class="am-hero-card" data-open-catalog="${payload}">
-                <div class="am-hero-media">
-                  ${cardArtMarkup(b, 420, idx === 0, true)}
-                  <div class="am-hero-scrim">
-                    <div class="am-hero-kicker">${esc(b.badge || 'New Release')}</div>
-                    <div class="am-hero-title">${esc(b.title)}</div>
-                    <div class="am-hero-sub">${esc(b.subtitle || '')}</div>
-                  </div>
+              <button type="button" class="am-editorial-card" data-open-catalog="${payload}">
+                <span class="am-editorial-kicker">${esc(b.badge || 'Featured Release')}</span>
+                <span class="am-editorial-title">${esc(b.title)}</span>
+                <span class="am-editorial-sub">${esc(b.subtitle || '')}</span>
+                <div class="am-editorial-media">
+                  ${cardArtMarkup(b, 560, idx === 0, true)}
                 </div>
               </button>
             `;
@@ -439,21 +468,21 @@ export function renderNewView(state) {
     html += `
       <section class="am-section">
         <div class="am-section-top">
-          <h2 class="am-h2" style="margin:0;">Top Charts</h2>
-          <button type="button" class="am-btn am-btn-primary" data-play-list="newCharts" data-play-idx="0">Play Charts</button>
+          <h2 class="am-h2" style="margin:0;">Top Songs</h2>
+          <button type="button" class="am-btn am-btn-primary" data-play-list="newCharts" data-play-idx="0">Play All</button>
         </div>
         <div class="am-chart-grid">
-          ${charts.slice(0, 20).map((tr, i) => {
+          ${charts.slice(0, 12).map((tr, i) => {
             reg(tr);
             return `
               <button type="button" class="am-chart-row" data-play-list="newCharts" data-play-idx="${i}">
                 <span class="am-chart-rank">${i + 1}</span>
-                <div class="am-row-thumb">${artImgMarkup(tr, 42, false, i < 8)}</div>
+                <div class="am-row-thumb">${artImgMarkup(tr, 44, false, i < 6)}</div>
                 <div style="flex:1;min-width:0;">
                   <div class="am-card-title">${esc(tr.title)}</div>
                   <div class="am-card-sub">${esc(tr.artist)}</div>
                 </div>
-                <span class="am-lossless-pill">${esc(codecShort(tr))}</span>
+                <span class="am-lossless-badge">${esc(codecShort(tr))}</span>
               </button>
             `;
           }).join('')}
@@ -465,7 +494,7 @@ export function renderNewView(state) {
   if (newReleases.length > 0) {
     html += `
       <section class="am-section">
-        <h2 class="am-h2">Latest Arrivals</h2>
+        <h2 class="am-h2">New Releases</h2>
         <div class="am-card-grid">
           ${newReleases.map((item, idx) => renderCatalogItemCard(item, reg, false, idx < 6)).join('')}
         </div>
@@ -491,7 +520,6 @@ export function renderRadioView(state) {
     <div class="am-view-header">
       <div>
         <h1 class="am-h1">Radio</h1>
-        <p class="am-view-sub">Lossless Radio Paradise streams and curated listener channels.</p>
       </div>
     </div>
   `;
@@ -523,7 +551,7 @@ export function renderRadioView(state) {
   return `
     ${header}
     <section class="am-section">
-      <h2 class="am-h2">Live Broadcasts</h2>
+      <h2 class="am-h2">Live Lossless Broadcasts</h2>
       <div class="am-radio-grid">
         ${stations.map((st, idx) => {
           reg(st);
@@ -558,7 +586,7 @@ export function renderRecentlyAddedView(state) {
     <div class="am-view-header">
       <div>
         <h1 class="am-h1">Recently Added</h1>
-        <p class="am-view-sub">${albums.length} albums across your configured music folders.</p>
+        <p class="am-view-sub">${albums.length} albums in your local library.</p>
       </div>
       <div class="am-btn-row">
         <button type="button" class="am-btn" id="btn-view-rescan">Rescan Library</button>
@@ -574,14 +602,18 @@ export function renderRecentlyAddedView(state) {
         <h2 class="am-h2">${esc(bucket.label)}</h2>
         <div class="am-card-grid">
           ${bucket.items.map((alb) => `
-            <button type="button" class="am-album-card" data-open-album="${esc(alb.key)}">
+            <div class="am-album-card">
               <div class="am-cover-wrap">
-                ${alb.artworkUri ? `<img src="${esc(alb.artworkUri)}" width="172" height="172" alt="${esc(alb.album)}" loading="lazy" onerror="window.__liravaArtFallback(this)" />` : ICONS.note}
-                <span class="am-cover-play" aria-hidden="true">${ICONS.playSmall}</span>
+                <button type="button" class="am-cover-trigger" data-open-album="${esc(alb.key)}" aria-label="Open ${esc(alb.album)}">
+                  ${alb.artworkUri ? `<img src="${esc(alb.artworkUri)}" width="176" height="176" alt="${esc(alb.album)}" loading="lazy" onerror="window.__liravaArtFallback(this)" />` : ICONS.note}
+                </button>
+                <button type="button" class="am-cover-play" data-open-album="${esc(alb.key)}" aria-label="Open ${esc(alb.album)}">${ICONS.playSmall}</button>
               </div>
-              <span class="am-card-title">${esc(alb.album)}</span>
-              <span class="am-card-sub">${esc(alb.artist)}</span>
-            </button>
+              <button type="button" class="am-card-text-btn" data-open-album="${esc(alb.key)}">
+                <span class="am-card-title">${esc(alb.album)}</span>
+                <span class="am-card-sub">${esc(alb.artist)}</span>
+              </button>
+            </div>
           `).join('')}
         </div>
       </section>
@@ -639,7 +671,7 @@ export function renderArtistsView(state) {
           </div>
           <div class="am-detail-info">
             <h2 class="am-detail-title">${esc(activeArtist.artist)}</h2>
-            <p class="am-detail-meta">${artistAlbums.length} ${artistAlbums.length === 1 ? 'album' : 'albums'} - ${activeArtist.tracks.length} songs - ${fmtTotalDuration(activeArtist.tracks)}</p>
+            <p class="am-detail-meta">${artistAlbums.length} ${artistAlbums.length === 1 ? 'album' : 'albums'} · ${activeArtist.tracks.length} songs · ${fmtTotalDuration(activeArtist.tracks)}</p>
             <div class="am-btn-row" style="margin-top:12px;">
               <button type="button" class="am-btn am-btn-primary" data-play-list="artistTracks" data-play-idx="0">Play All</button>
               <button type="button" class="am-btn" data-shuffle-list="artistTracks">Shuffle</button>
@@ -650,13 +682,17 @@ export function renderArtistsView(state) {
         <h3 class="am-h2" style="font-size:16px;">Albums</h3>
         <div class="am-shelf" style="margin-bottom:24px;">
           ${artistAlbums.map((alb) => `
-            <button type="button" class="am-album-card" data-open-album="${esc(alb.key)}">
+            <div class="am-album-card">
               <div class="am-cover-wrap">
-                ${alb.artworkUri ? `<img src="${esc(alb.artworkUri)}" width="172" height="172" alt="${esc(alb.album)}" loading="lazy" onerror="window.__liravaArtFallback(this)" />` : ICONS.note}
+                <button type="button" class="am-cover-trigger" data-open-album="${esc(alb.key)}" aria-label="Open ${esc(alb.album)}">
+                  ${alb.artworkUri ? `<img src="${esc(alb.artworkUri)}" width="176" height="176" alt="${esc(alb.album)}" loading="lazy" onerror="window.__liravaArtFallback(this)" />` : ICONS.note}
+                </button>
               </div>
-              <span class="am-card-title">${esc(alb.album)}</span>
-              <span class="am-card-sub">${alb.tracks.length} ${alb.tracks.length === 1 ? 'song' : 'songs'}</span>
-            </button>
+              <button type="button" class="am-card-text-btn" data-open-album="${esc(alb.key)}">
+                <span class="am-card-title">${esc(alb.album)}</span>
+                <span class="am-card-sub">${alb.tracks.length} ${alb.tracks.length === 1 ? 'song' : 'songs'}</span>
+              </button>
+            </div>
           `).join('')}
         </div>
 
@@ -686,13 +722,13 @@ export function renderAlbumsView(state) {
     <div class="am-view-header">
       <div>
         <h1 class="am-h1">Albums</h1>
-        <p class="am-view-sub">${albums.length} albums in your local collection.</p>
+        <p class="am-view-sub">${albums.length} albums in your collection.</p>
       </div>
       <div class="am-btn-row">
         <label for="album-filter-input" class="hidden">Filter albums</label>
-        <input type="search" id="album-filter-input" class="am-text-input" style="width:190px;height:32px;" placeholder="Filter albums..." value="${esc(state.albumFilter || '')}" />
+        <input type="search" id="album-filter-input" class="am-text-input" style="width:190px;height:30px;" placeholder="Filter albums..." value="${esc(state.albumFilter || '')}" />
         <label for="album-sort-select" class="hidden">Sort albums</label>
-        <select id="album-sort-select" class="am-text-input" style="width:160px;height:32px;">
+        <select id="album-sort-select" class="am-text-input" style="width:160px;height:30px;">
           <option value="title" ${state.albumSort === 'title' ? 'selected' : ''}>Sort: Title</option>
           <option value="artist" ${state.albumSort === 'artist' ? 'selected' : ''}>Sort: Artist</option>
           <option value="recent" ${state.albumSort === 'recent' ? 'selected' : ''}>Sort: Recently Added</option>
@@ -707,14 +743,18 @@ export function renderAlbumsView(state) {
     }) : `
       <div class="am-card-grid">
         ${albums.map((alb) => `
-          <button type="button" class="am-album-card" data-open-album="${esc(alb.key)}">
+          <div class="am-album-card">
             <div class="am-cover-wrap">
-              ${alb.artworkUri ? `<img src="${esc(alb.artworkUri)}" width="172" height="172" alt="${esc(alb.album)}" loading="lazy" onerror="window.__liravaArtFallback(this)" />` : ICONS.note}
-              <span class="am-cover-play" aria-hidden="true">${ICONS.playSmall}</span>
+              <button type="button" class="am-cover-trigger" data-open-album="${esc(alb.key)}" aria-label="Open ${esc(alb.album)}">
+                ${alb.artworkUri ? `<img src="${esc(alb.artworkUri)}" width="176" height="176" alt="${esc(alb.album)}" loading="lazy" onerror="window.__liravaArtFallback(this)" />` : ICONS.note}
+              </button>
+              <button type="button" class="am-cover-play" data-open-album="${esc(alb.key)}" aria-label="Open ${esc(alb.album)}">${ICONS.playSmall}</button>
             </div>
-            <span class="am-card-title">${esc(alb.album)}</span>
-            <span class="am-card-sub">${esc(alb.artist)}</span>
-          </button>
+            <button type="button" class="am-card-text-btn" data-open-album="${esc(alb.key)}">
+              <span class="am-card-title">${esc(alb.album)}</span>
+              <span class="am-card-sub">${esc(alb.artist)}</span>
+            </button>
+          </div>
         `).join('')}
       </div>
     `}
@@ -747,14 +787,14 @@ export function renderSongsView(state, favoritesOnly = false) {
   return `
     <div class="am-view-header">
       <div>
-        <h1 class="am-h1">${favoritesOnly ? 'Favorites' : 'Songs'}</h1>
-        <p class="am-view-sub">${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'} - ${fmtTotalDuration(tracks)}</p>
+        <h1 class="am-h1">${favoritesOnly ? 'Favorite Songs' : 'Songs'}</h1>
+        <p class="am-view-sub">${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'} · ${fmtTotalDuration(tracks)}</p>
       </div>
       <div class="am-btn-row">
         <label for="song-filter-input" class="hidden">Filter songs</label>
-        <input type="search" id="song-filter-input" class="am-text-input" style="width:200px;height:32px;" placeholder="Filter tracks..." value="${esc(state.songFilter || '')}" />
-        <button type="button" class="am-btn am-btn-primary" data-play-list="${listKey}" data-play-idx="0" ${tracks.length === 0 ? 'disabled' : ''}>Play All</button>
-        <button type="button" class="am-btn" data-shuffle-list="${listKey}" ${tracks.length === 0 ? 'disabled' : ''}>Shuffle</button>
+        <input type="search" id="song-filter-input" class="am-text-input" style="width:200px;height:30px;" placeholder="Filter tracks..." value="${esc(state.songFilter || '')}" />
+        <button type="button" class="am-btn am-btn-primary" data-play-list="${listKey}" data-play-idx="0" ${tracks.length === 0 ? 'disabled' : ''}>${ICONS.playSmall} Play</button>
+        <button type="button" class="am-btn" data-shuffle-list="${listKey}" ${tracks.length === 0 ? 'disabled' : ''}>${ICONS.shuffleSmall} Shuffle</button>
       </div>
     </div>
     ${tracks.length === 0 ? renderStateBox({
@@ -845,14 +885,13 @@ export function renderDetailView(state) {
     </div>
     <div class="am-detail-head">
       <div class="am-detail-cover">
-        ${artworkUri ? `<img src="${esc(artworkUri)}" width="220" height="220" alt="${esc(title)}" fetchpriority="high" onerror="window.__liravaArtFallback(this)" />` : ICONS.note}
+        ${artworkUri ? `<img src="${esc(artworkUri)}" width="232" height="232" alt="${esc(title)}" fetchpriority="high" onerror="window.__liravaArtFallback(this)" />` : ICONS.note}
       </div>
       <div class="am-detail-info">
         <h1 class="am-detail-title">${esc(title)}</h1>
         <div class="am-detail-artist">${esc(subtitle)}</div>
         <div class="am-detail-meta">
-          ${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'} - ${fmtTotalDuration(tracks)}
-          ${losslessCount > 0 ? ` - Lossless` : ''}
+          ${tracks.length} ${tracks.length === 1 ? 'song' : 'songs'} · ${fmtTotalDuration(tracks)}${losslessCount > 0 ? ' · Lossless' : ''}
         </div>
         <div class="am-btn-row" style="margin-top:16px;">
           <button type="button" class="am-btn am-btn-primary" data-play-list="${listKey}" data-play-idx="0" ${tracks.length === 0 ? 'disabled' : ''}>${ICONS.playSmall} Play</button>
@@ -891,7 +930,7 @@ export function renderSearchView(state) {
     <div class="am-view-header">
       <div>
         <h1 class="am-h1">Search</h1>
-        <p class="am-view-sub">${q ? `Results for "${esc(q)}"` : 'Search local tracks and online catalogs (YouTube Music, JioSaavn, Audius, Archive FLAC).'}</p>
+        <p class="am-view-sub">${q ? `Results for "${esc(q)}"` : 'Search local tracks and online catalogs.'}</p>
       </div>
       <div class="am-chips" role="group" aria-label="Search Scope">
         ${[
@@ -912,8 +951,8 @@ export function renderSearchView(state) {
     }) : state.onlineStatus.search === 'loading' && combinedTracks.length === 0 ? renderLoadingSkeleton(`Searching for "${q}"...`) : `
       ${(online.albums || []).length > 0 && filter !== 'local' ? `
         <section class="am-section">
-          <h2 class="am-h2">Albums</h2>
-          <div class="am-shelf">
+          ${shelfHeaderHtml('Albums', 'shelf-search-albums')}
+          <div class="am-shelf" id="shelf-search-albums">
             ${online.albums.map((a) => renderCatalogItemCard(a, reg)).join('')}
           </div>
         </section>
@@ -948,7 +987,7 @@ export function renderLiravaLinkView(state) {
     <div class="am-view-header">
       <div>
         <h1 class="am-h1">Lirava Link</h1>
-        <p class="am-view-sub">Pair Lirava Android over LAN or USB ADB for 2-way library sync, remote control, and instant playback handoff.</p>
+        <p class="am-view-sub">Pair Lirava Android over LAN or USB ADB for 2-way library sync and instant playback handoff.</p>
       </div>
     </div>
 
@@ -1032,18 +1071,18 @@ export function renderSettingsModalBody(state) {
       <div class="am-setting-row">
         <div>
           <div class="am-card-title">Audio Playback Engine</div>
-          <div class="am-card-sub">WebAudio DSP enables live 10-band EQ, crossfade, and Sing vocal slider. ${pb.mpvAvailable ? 'mpv is detected on this system.' : 'mpv binary was not found on PATH.'}</div>
+          <div class="am-card-sub">${pb.mpvAvailable ? 'mpv Pure Direct is active for native PipeWire/ALSA playback. Switch to WebAudio DSP for crossfade or Sing vocal attenuation.' : 'WebAudio engine handles local and online audio streams.'}</div>
         </div>
         <select id="set-engine" class="am-text-input" style="width:180px;" aria-label="Audio Playback Engine">
-          <option value="webaudio" ${engineMode === 'webaudio' ? 'selected' : ''}>WebAudio DSP</option>
           <option value="mpv" ${engineMode === 'mpv' ? 'selected' : ''} ${!pb.mpvAvailable ? 'disabled' : ''}>mpv Pure Direct</option>
+          <option value="webaudio" ${engineMode === 'webaudio' ? 'selected' : ''}>WebAudio DSP</option>
         </select>
       </div>
 
       <div class="am-setting-row">
         <div>
           <div class="am-card-title">Pure Direct Mode</div>
-          <div class="am-card-sub">Bypass resampling and hardware mixer when using mpv backend.</div>
+          <div class="am-card-sub">Bypass software filters and speed scaling when using mpv backend.</div>
         </div>
         <input type="checkbox" id="set-puredirect" ${pb.pureDirect ? 'checked' : ''} aria-label="Enable Pure Direct Mode" />
       </div>
@@ -1072,7 +1111,7 @@ export function renderSettingsModalBody(state) {
       <div class="am-setting-row" style="padding-top:0;">
         <div>
           <div class="am-card-title">10-Band Parametric Equalizer</div>
-          <div class="am-card-sub">Real-time BiquadFilterNode chain (-12 dB to +12 dB).</div>
+          <div class="am-card-sub">Real-time filter chain (-12 dB to +12 dB).</div>
         </div>
         <label style="display:inline-flex;align-items:center;gap:8px;font-weight:600;">
           <input type="checkbox" id="set-eq-enabled" ${pb.eqEnabled ? 'checked' : ''} />

@@ -35,7 +35,7 @@ const appState = {
   engineMode: localStorage.getItem('lirava_engine') || 'webaudio',
   crossfadeSec: Number(localStorage.getItem('lirava_crossfade') || 0),
   vocalAttenuation: Number(localStorage.getItem('lirava_sing') || 0),
-  inspectorOpen: true,
+  inspectorOpen: false,
   inspectorTab: 'queue',
   fullscreenLyrics: false,
   miniPlayer: false,
@@ -126,8 +126,8 @@ function applyTheme(theme) {
   appState.theme = theme === 'light' ? 'light' : 'dark';
   document.documentElement.dataset.theme = appState.theme;
   localStorage.setItem('lirava_theme', appState.theme);
-  const btn = $('btn-theme');
-  if (btn) btn.textContent = appState.theme === 'light' ? 'Dark Mode' : 'Light Mode';
+  const lbl = $('btn-theme-label');
+  if (lbl) lbl.textContent = appState.theme === 'light' ? 'Dark Mode' : 'Light Mode';
   updateRangeFill($('bar-seek'), Number($('bar-seek')?.value || 0), 1000);
   updateRangeFill($('bar-volume'), Number($('bar-volume')?.value || 85), 100);
 }
@@ -135,7 +135,7 @@ function applyTheme(theme) {
 function updateRangeFill(input, val, max) {
   if (!input) return;
   const pct = Math.max(0, Math.min(100, (Number(val) / max) * 100));
-  const fill = 'var(--accent)';
+  const fill = 'var(--slider-fill)';
   const track = 'var(--scrub-track)';
   input.style.background = `linear-gradient(to right, ${fill} 0%, ${fill} ${pct}%, ${track} ${pct}%, ${track} 100%)`;
 }
@@ -273,7 +273,7 @@ async function startWebAudioTrack(track, startMs = 0) {
   const seq = (appState._webStartSeq = (appState._webStartSeq || 0) + 1);
   appState._pendingWebTrackKey = track.id;
   try {
-    const url = await resolveWebAudioStream(track);
+    const url = resolveWebAudioStream(track);
     if (seq !== appState._webStartSeq) return;
     if (!url) {
       showToast('No playable stream URL available for this track.');
@@ -381,9 +381,9 @@ function renderTopBar() {
     repBtn.title = pb.repeatMode === 'ONE' ? 'Repeat One' : pb.repeatMode === 'ALL' ? 'Repeat All' : 'Repeat Off';
   }
 
-  $('bar-art').innerHTML = cur ? artImgMarkup(cur, 32) : ICONS.note;
+  $('bar-art').innerHTML = cur ? artImgMarkup(cur, 44) : ICONS.note;
   $('bar-title').textContent = cur ? cur.title : 'Not Playing';
-  $('bar-artist').textContent = cur ? `${cur.artist} - ${cur.album}` : 'Select a track to listen';
+  $('bar-artist').textContent = cur ? `${cur.artist}${cur.album ? ` · ${cur.album}` : ''}` : 'Select a song to listen';
 
   const pill = $('bar-signal');
   if (pill) {
@@ -620,34 +620,36 @@ function renderFullscreenPlayer() {
   const art = artUrlOf(cur);
 
   sampleArtworkMesh(art, $('fullscreen-lyrics'));
-  $('fs-cover').innerHTML = cur ? artImgMarkup(cur, 340, true) : ICONS.note;
+  const artBg = $('fs-art-bg');
+  if (artBg) artBg.style.backgroundImage = art ? `url("${art}")` : 'none';
+  $('fs-cover').innerHTML = cur ? artImgMarkup(cur, 352, true) : ICONS.note;
   $('fs-title').textContent = cur ? cur.title : 'Not Playing';
-  $('fs-artist').textContent = cur ? `${cur.artist} - ${cur.album}` : 'Select a track to listen';
+  $('fs-artist').textContent = cur ? `${cur.artist}${cur.album ? ` · ${cur.album}` : ''}` : 'Select a song to listen';
   $('fs-signal').textContent = cur
     ? (isTrackHiRes(cur) ? 'Hi-Res Lossless' : (isTrackLossless(cur) ? 'Lossless' : codecShort(cur)))
-    : 'WebAudio DSP';
+    : (appState.engineMode === 'mpv' ? 'mpv Direct' : 'WebAudio');
   $('fs-play').innerHTML = pb.isPlaying ? ICONS.pauseFill : ICONS.playFill;
   $('fs-shuffle')?.classList.toggle('active', Boolean(pb.shuffle));
   $('fs-repeat')?.classList.toggle('active', pb.repeatMode !== 'OFF');
 
   const singSlider = $('fs-sing-slider');
   const singVal = $('fs-sing-val');
-  const singHint = $('fs-sing-hint');
+  const singWrap = $('fs-sing-wrap');
   if (singSlider) {
     singSlider.value = String(appState.vocalAttenuation || 0);
     singSlider.disabled = appState.engineMode !== 'webaudio';
   }
   if (singVal) singVal.textContent = `${appState.vocalAttenuation || 0}%`;
-  if (singHint) {
-    singHint.textContent = appState.engineMode === 'webaudio'
+  if (singWrap) {
+    singWrap.title = appState.engineMode === 'webaudio'
       ? 'Attenuates center-panned lead vocals in real time via WebAudio DSP.'
-      : 'Switch to WebAudio DSP in Settings to enable live Sing vocal attenuation.';
+      : 'Switch Audio Playback Engine to WebAudio DSP in Settings to enable Sing vocal attenuation.';
   }
 
   const box = $('fs-lyrics-box');
   if (box) {
     box.innerHTML = appState.lyrics.syncKind === 'LOADING'
-      ? '<div class="am-fs-line active">Searching LRCLIB synced lyrics...</div>'
+      ? '<div class="am-fs-line active">Loading synced lyrics...</div>'
       : appState.lyrics.lines.length > 0
         ? appState.lyrics.lines.map((l) => `<button type="button" class="am-fs-line" data-fs-seek="${l.startMs}">${esc(l.text)}</button>`).join('')
         : '<div class="am-fs-line active">Synced lyrics unavailable for this track.</div>';
@@ -779,20 +781,52 @@ function bindMainEvents(main) {
     });
   });
 
-  main.querySelectorAll('[data-open-catalog]').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      const playEl = e.target.closest('[data-play-catalog]');
-      const payload = JSON.parse(playEl ? playEl.dataset.playCatalog : btn.dataset.openCatalog);
-      if (playEl && payload.track) {
-        e.stopPropagation();
+  main.querySelectorAll('[data-play-catalog]').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const payload = JSON.parse(btn.dataset.playCatalog);
+      if (payload.track) {
         playTrackList([payload.track], 0);
         return;
       }
+      try {
+        const q = new URLSearchParams({
+          id: payload.id || '',
+          source: payload.source || 'YOUTUBE_MUSIC',
+          kind: payload.kind || 'ALBUM',
+        });
+        const res = await api(`/api/online/detail?${q.toString()}`);
+        if (res.tracks && res.tracks.length > 0) {
+          playTrackList(res.tracks, 0);
+          return;
+        }
+      } catch (_) {}
+      openOnlineDetail(payload);
+    });
+  });
+
+  main.querySelectorAll('[data-open-catalog]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const payload = JSON.parse(btn.dataset.openCatalog);
       if (payload.kind === 'SONG' && payload.track) {
         playTrackList([payload.track], 0);
         return;
       }
       openOnlineDetail(payload);
+    });
+  });
+
+  main.querySelectorAll('[data-shelf-prev]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const shelf = $(btn.dataset.shelfPrev);
+      if (shelf) shelf.scrollBy({ left: -560, behavior: 'smooth' });
+    });
+  });
+
+  main.querySelectorAll('[data-shelf-next]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const shelf = $(btn.dataset.shelfNext);
+      if (shelf) shelf.scrollBy({ left: 560, behavior: 'smooth' });
     });
   });
 
@@ -1119,7 +1153,8 @@ function renderSettingsModal() {
     appState.engineMode = mode;
     localStorage.setItem('lirava_engine', mode);
     if (mode === 'mpv') engine.stop();
-    await api('/api/settings', { method: 'POST', body: JSON.stringify({ engineMode: mode }) }).catch(() => {});
+    const res = await api('/api/settings', { method: 'POST', body: JSON.stringify({ engineMode: mode }) }).catch(() => null);
+    if (res?.playback) applyPlaybackUpdate(res.playback);
     renderTopBar();
     renderFullscreenPlayer();
     showToast(mode === 'mpv' ? 'Switched to mpv Pure Direct' : 'Switched to WebAudio DSP');
@@ -1527,16 +1562,7 @@ function bindGlobalControls() {
   });
 
   $('bar-art')?.addEventListener('click', () => toggleFullscreenLyrics(true));
-  $('btn-toggle-lyrics')?.addEventListener('click', () => {
-    if (!appState.inspectorOpen || appState.inspectorTab !== 'lyrics') {
-      appState.inspectorOpen = true;
-      appState.inspectorTab = 'lyrics';
-      renderTopBar();
-      renderInspector();
-    } else {
-      toggleFullscreenLyrics();
-    }
-  });
+  $('btn-toggle-lyrics')?.addEventListener('click', () => toggleFullscreenLyrics());
   $('btn-fs-close')?.addEventListener('click', () => toggleFullscreenLyrics(false));
 
   $('btn-toggle-queue')?.addEventListener('click', () => {

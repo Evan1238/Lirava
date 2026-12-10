@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -124,6 +125,12 @@ func defaultHostName() string {
 }
 
 func createDefaultState(syncDir string) StoreData {
+	defaultEngine := "webaudio"
+	if runtime.GOOS == "linux" {
+		if _, err := exec.LookPath("mpv"); err == nil {
+			defaultEngine = "mpv"
+		}
+	}
 	return StoreData{
 		Version:       1,
 		DeviceName:    defaultHostName(),
@@ -142,7 +149,7 @@ func createDefaultState(syncDir string) StoreData {
 			Speed:            1.0,
 			RepeatMode:       "OFF",
 			Shuffle:          false,
-			EngineMode:       "webaudio",
+			EngineMode:       defaultEngine,
 			VocalAttenuation: 0,
 			CrossfadeSec:     0,
 		},

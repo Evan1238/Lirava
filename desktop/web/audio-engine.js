@@ -1,5 +1,6 @@
-// WebAudio DSP playback engine with 10-band BiquadFilterNode EQ, Apple Music Sing mid-band vocal attenuation,
-// and dual-deck crossfade/gapless scheduling.
+// Dual-mode HTML5 & WebAudio DSP engine:
+// Plays natively via HTML5 <audio> for maximum WebKit2GTK/WebView2 reliability,
+// and lazily attaches 10-band BiquadFilterNode EQ + Apple Music Sing vocal attenuation when enabled.
 
 export const EQ_FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 export const EQ_LABELS = ['31Hz', '62Hz', '125Hz', '250Hz', '500Hz', '1kHz', '2kHz', '4kHz', '8kHz', '16kHz'];
@@ -16,7 +17,7 @@ export const EQ_PRESETS = {
 
 export class WebAudioEngine {
   constructor(callbacks = {}) {
-    this.callbacks = callbacks; // onTick, onEnded, onError, onStateChange
+    this.callbacks = callbacks;
     this.ctx = null;
     this.decks = [this._createDeck(0), this._createDeck(1)];
     this.activeDeckIdx = 0;
@@ -30,12 +31,12 @@ export class WebAudioEngine {
     this.eqBands = new Array(10).fill(0);
     this.volume = 85;
     this.speed = 1.0;
-    this.vocalAttenuation = 0; // 0..100
-    this.crossfadeSec = 0; // 0..8
+    this.vocalAttenuation = 0;
+    this.crossfadeSec = 0;
     this.currentTrack = null;
     this.isPlaying = false;
     this._tickTimer = null;
-    this._crossfading = false;
+    this._fadeTimer = null;
     this._loadSeq = 0;
     this._pendingLoadTrackId = null;
   }
@@ -48,28 +49,57 @@ export class WebAudioEngine {
   _createDeck(idx) {
     const audio = new Audio();
     audio.preload = 'auto';
-    audio.crossOrigin = 'anonymous';
     audio.dataset.deck = String(idx);
-    return {
+    const deck = {
       idx,
       audio,
       source: null,
       deckGain: null,
-      bypassCors: false,
+      bypassDsp: true,
       trackId: null,
     };
+
+    audio.addEventListener('ended', () => {
+      if (deck.idx !== this.activeDeckIdx) return;
+      this.isPlaying = false;
+      this._stopTicker();
+      this.callbacks.onEnded?.();
+    });
+
+    audio.addEventListener('loadedmetadata', () => {
+      if (deck.idx !== this.activeDeckIdx) return;
+      const durMs = Number.isFinite(audio.duration) ? Math.round(audio.duration * 1000) : 0;
+      if (durMs > 0) this.callbacks.onDuration?.(durMs);
+    });
+
+    audio.addEventListener('error', () => {
+      if (deck.idx !== this.activeDeckIdx) return;
+      if (!audio.getAttribute('src')) return;
+      this.isPlaying = false;
+      this._stopTicker();
+      this.callbacks.onError?.('Unable to decode or stream this audio source.');
+    });
+
+    return deck;
+  }
+
+  _needsDsp() {
+    return Boolean(this.eqEnabled || (this.vocalAttenuation || 0) > 0);
   }
 
   ensureContext() {
+    if (!this._needsDsp() && !this.ctx) {
+      return;
+    }
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
       this.ctx = new AudioCtx();
 
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.volume / 100;
 
-      // 10-band peaking EQ chain
-      let prev = this.ctx.createGain(); // pre-EQ bus
+      let prev = this.ctx.createGain();
       this.preEqBus = prev;
 
       this.eqFilters = EQ_FREQUENCIES.map((freq, i) => {
@@ -85,8 +115,6 @@ export class WebAudioEngine {
         return filter;
       });
 
-      // Apple Music Sing: Mid-channel vocal-formant cancellation bus
-      // Splits stereo L/R, isolates center (L+R)*0.5 in 300-3500 Hz, and subtracts from L and R.
       this.singInput = this.ctx.createGain();
       prev.connect(this.singInput);
 
@@ -112,7 +140,6 @@ export class WebAudioEngine {
       this.vocalCancelGain.gain.value = -(this.vocalAttenuation / 100) * 0.92;
       this.vocalBand.connect(this.vocalCancelGain);
 
-      // Subtract center vocal equally from both channels
       this.vocalMerger = this.ctx.createChannelMerger(2);
       this.vocalCancelGain.connect(this.vocalMerger, 0, 0);
       this.vocalCancelGain.connect(this.vocalMerger, 0, 1);
@@ -127,40 +154,25 @@ export class WebAudioEngine {
         this._wireDeck(deck);
       }
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
   }
 
   _wireDeck(deck) {
     if (!this.ctx || deck.source) return;
-    deck.deckGain = this.ctx.createGain();
-    deck.deckGain.gain.value = deck.idx === this.activeDeckIdx ? 1 : 0;
     try {
+      deck.deckGain = this.ctx.createGain();
+      deck.deckGain.gain.value = deck.idx === this.activeDeckIdx ? 1 : 0;
       deck.source = this.ctx.createMediaElementSource(deck.audio);
       deck.source.connect(deck.deckGain);
       deck.deckGain.connect(this.preEqBus);
+      deck.bypassDsp = false;
+      deck.audio.volume = 1;
     } catch (_) {
-      deck.bypassCors = true;
+      deck.bypassDsp = true;
+      deck.audio.volume = this.volume / 100;
     }
-
-    deck.audio.addEventListener('ended', () => {
-      if (deck.idx !== this.activeDeckIdx) return;
-      this.isPlaying = false;
-      this._stopTicker();
-      this.callbacks.onEnded?.();
-    });
-
-    deck.audio.addEventListener('loadedmetadata', () => {
-      if (deck.idx !== this.activeDeckIdx) return;
-      const durMs = Number.isFinite(deck.audio.duration) ? Math.round(deck.audio.duration * 1000) : 0;
-      if (durMs > 0) this.callbacks.onDuration?.(durMs);
-    });
-
-    deck.audio.addEventListener('error', () => {
-      if (deck.idx !== this.activeDeckIdx) return;
-      this.callbacks.onError?.('Unable to decode or stream this audio source.');
-    });
   }
 
   _activeDeck() {
@@ -178,6 +190,11 @@ export class WebAudioEngine {
     this.currentTrack = track;
 
     try {
+      if (this._fadeTimer) {
+        clearInterval(this._fadeTimer);
+        this._fadeTimer = null;
+      }
+
       const prevDeck = this._activeDeck();
       const useCrossfade = this.crossfadeSec > 0 && this.isPlaying && !prevDeck.audio.paused;
 
@@ -186,11 +203,17 @@ export class WebAudioEngine {
         this.activeDeckIdx = nextDeck.idx;
         this._prepareDeckSource(nextDeck, streamUrl, track?.id);
         nextDeck.audio.playbackRate = this.speed;
-        if (startMs > 0) nextDeck.audio.currentTime = startMs / 1000;
+        if (startMs > 0) {
+          const applySeek = () => {
+            try { nextDeck.audio.currentTime = startMs / 1000; } catch (_) {}
+          };
+          if (nextDeck.audio.readyState >= 1) applySeek();
+          else nextDeck.audio.addEventListener('loadedmetadata', applySeek, { once: true });
+        }
 
-        const now = this.ctx.currentTime;
         const fade = Math.min(this.crossfadeSec, 8);
-        if (prevDeck.deckGain && nextDeck.deckGain) {
+        if (!prevDeck.bypassDsp && !nextDeck.bypassDsp && this.ctx && prevDeck.deckGain && nextDeck.deckGain) {
+          const now = this.ctx.currentTime;
           prevDeck.deckGain.gain.cancelScheduledValues(now);
           prevDeck.deckGain.gain.setValueAtTime(prevDeck.deckGain.gain.value, now);
           prevDeck.deckGain.gain.linearRampToValueAtTime(0, now + fade);
@@ -198,7 +221,22 @@ export class WebAudioEngine {
           nextDeck.deckGain.gain.cancelScheduledValues(now);
           nextDeck.deckGain.gain.setValueAtTime(0.001, now);
           nextDeck.deckGain.gain.linearRampToValueAtTime(1, now + fade);
+        } else {
+          const targetVol = this.volume / 100;
+          const startVol = prevDeck.audio.volume;
+          nextDeck.audio.volume = 0;
+          const startedAt = Date.now();
+          this._fadeTimer = setInterval(() => {
+            const p = Math.min(1, (Date.now() - startedAt) / (fade * 1000));
+            if (prevDeck.bypassDsp) prevDeck.audio.volume = Math.max(0, startVol * (1 - p));
+            if (nextDeck.bypassDsp) nextDeck.audio.volume = Math.min(1, targetVol * p);
+            if (p >= 1) {
+              clearInterval(this._fadeTimer);
+              this._fadeTimer = null;
+            }
+          }, 40);
         }
+
         try {
           await nextDeck.audio.play();
           if (seq !== this._loadSeq) return;
@@ -209,7 +247,7 @@ export class WebAudioEngine {
               prevDeck.audio.pause();
               prevDeck.audio.currentTime = 0;
             }
-          }, fade * 1000 + 80);
+          }, fade * 1000 + 100);
         } catch (err) {
           if (err?.name === 'AbortError' || seq !== this._loadSeq) return;
           this.isPlaying = false;
@@ -220,7 +258,7 @@ export class WebAudioEngine {
 
       prevDeck.audio.pause();
       const deck = this._activeDeck();
-      if (deck.deckGain && this.ctx) {
+      if (!deck.bypassDsp && deck.deckGain && this.ctx) {
         deck.deckGain.gain.setValueAtTime(1, this.ctx.currentTime);
       }
       this._prepareDeckSource(deck, streamUrl, track?.id);
@@ -255,7 +293,7 @@ export class WebAudioEngine {
       deck.audio.src = streamUrl;
       deck.audio.load();
     }
-    deck.audio.volume = deck.bypassCors ? this.volume / 100 : 1;
+    deck.audio.volume = deck.bypassDsp ? this.volume / 100 : 1;
   }
 
   async togglePlay() {
@@ -294,6 +332,10 @@ export class WebAudioEngine {
   stop() {
     this._loadSeq++;
     this._pendingLoadTrackId = null;
+    if (this._fadeTimer) {
+      clearInterval(this._fadeTimer);
+      this._fadeTimer = null;
+    }
     for (const d of this.decks) {
       d.audio.pause();
       d.audio.removeAttribute('src');
@@ -318,7 +360,7 @@ export class WebAudioEngine {
       this.masterGain.gain.setTargetAtTime(this.volume / 100, this.ctx.currentTime, 0.02);
     }
     const deck = this._activeDeck();
-    if (deck.bypassCors) deck.audio.volume = this.volume / 100;
+    if (deck.bypassDsp) deck.audio.volume = this.volume / 100;
   }
 
   setSpeed(speed) {
@@ -333,6 +375,7 @@ export class WebAudioEngine {
     if (Array.isArray(bands) && bands.length === 10) {
       this.eqBands = bands.map((v) => Math.max(-12, Math.min(12, Number(v) || 0)));
     }
+    if (this.eqEnabled) this.ensureContext();
     if (this.eqFilters.length === 10 && this.ctx) {
       this.eqFilters.forEach((f, i) => {
         const target = this.eqEnabled ? this.eqBands[i] : 0;
@@ -343,6 +386,7 @@ export class WebAudioEngine {
 
   setVocalAttenuation(percent) {
     this.vocalAttenuation = Math.max(0, Math.min(100, Number(percent) || 0));
+    if (this.vocalAttenuation > 0) this.ensureContext();
     if (this.vocalCancelGain && this.ctx) {
       const target = -(this.vocalAttenuation / 100) * 0.92;
       this.vocalCancelGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.025);
