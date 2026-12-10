@@ -1,0 +1,49 @@
+name: Desktop CI
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop-ci.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop-ci.yml'
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: 'desktop/go.mod'
+          cache-dependency-path: desktop/go.sum
+
+      - name: Install Linux GTK3 & WebKit2GTK headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config zip
+
+      - name: Run Go unit tests
+        working-directory: desktop
+        run: go test -v ./...
+
+      - name: Build & Package Linux + Windows Desktop
+        run: bash desktop/packaging/build-all.sh
+
+      - name: Verify Package Contents
+        run: |
+          tar -tzf desktop/dist/Lirava-Desktop-v2.1.0-linux-x64.tar.gz
+          unzip -l desktop/dist/Lirava-Desktop-v2.1.0-windows-x64.zip
+
+      - name: Upload Desktop Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lirava-desktop-packages
+          path: desktop/dist/*

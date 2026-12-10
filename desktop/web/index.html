@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lirava Music</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/lirava-icon.svg" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="am-shell" id="app-shell">
+    <!-- 52px Frosted Top Transport Bar -->
+    <header class="am-topbar" aria-label="Playback Transport">
+      <div class="am-topbar-left">
+        <div class="am-traffic-safe" aria-hidden="true"></div>
+        <button type="button" class="am-icon-btn am-mobile-menu-btn" id="btn-mobile-sidebar" aria-label="Toggle Sidebar Navigation" aria-expanded="false">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" stroke-linecap="round" />
+          </svg>
+        </button>
+        <div class="am-transport" role="group" aria-label="Playback Controls">
+          <button type="button" class="am-icon-btn" id="btn-shuffle" title="Shuffle" aria-label="Shuffle" aria-pressed="false">
+            <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M3 6h2.8c1.4 0 2.3.8 3.2 2l2.1 3c.9 1.2 1.8 2 3.2 2H17m-2-2 2 2-2 2M3 14h2.8c1.1 0 1.9-.5 2.6-1.3M17 6h-2.7c-1.1 0-1.9.5-2.6 1.3M15 4l2 2-2 2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <button type="button" class="am-icon-btn" id="btn-prev" title="Previous Track" aria-label="Previous Track">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true">
+              <path d="M11 6.8v10.4c0 .6-.7 1-1.2.6L2.8 12.6a.75.75 0 0 1 0-1.2l7-5.2c.5-.4 1.2 0 1.2.6Zm10 0v10.4c0 .6-.7 1-1.2.6l-7-5.2a.75.75 0 0 1 0-1.2l7-5.2c.5-.4 1.2 0 1.2.6Z" />
+            </svg>
+          </button>
+          <button type="button" class="am-icon-btn am-play-btn" id="btn-play" title="Play or Pause (Space)" aria-label="Play or Pause">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor" aria-hidden="true">
+              <path d="M7.5 5.4v13.2c0 .7.8 1.1 1.4.7l10.2-6.6a.85.85 0 0 0 0-1.4L8.9 4.7c-.6-.4-1.4 0-1.4.7Z" />
+            </svg>
+          </button>
+          <button type="button" class="am-icon-btn" id="btn-next" title="Next Track" aria-label="Next Track">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true">
+              <path d="M13 6.8v10.4c0 .6.7 1 1.2.6l7-5.2a.75.75 0 0 0 0-1.2l-7-5.2c-.5-.4-1.2 0-1.2.6Zm-10 0v10.4c0 .6.7 1 1.2.6l7-5.2a.75.75 0 0 0 0-1.2l-7-5.2c-.5-.4-1.2 0-1.2.6Z" />
+            </svg>
+          </button>
+          <button type="button" class="am-icon-btn" id="btn-repeat" title="Repeat" aria-label="Repeat Mode" aria-pressed="false">
+            <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M15.5 6.5H6a3.5 3.5 0 0 0-3.5 3.5v.5M14 4.5l2 2-2 2M4.5 13.5H14a3.5 3.5 0 0 0 3.5-3.5v-.5M6 15.5l-2-2 2-2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Central 480px Recessed LCD Now Playing Capsule -->
+      <div class="am-lcd" id="am-lcd">
+        <button type="button" class="am-lcd-art" id="bar-art" title="Open Fullscreen Lyrics" aria-label="Open Fullscreen Lyrics">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6Z" />
+          </svg>
+        </button>
+
+        <div class="am-lcd-content">
+          <div class="am-lcd-meta">
+            <div class="am-lcd-title" id="bar-title">Not Playing</div>
+            <div class="am-lcd-sub" id="bar-artist">Select a track to listen</div>
+          </div>
+
+          <div class="am-lcd-right">
+            <button type="button" class="am-lossless-pill" id="bar-signal" title="Inspect Audio Signal Path" aria-label="Inspect Audio Signal Path">WebAudio</button>
+            <span class="am-lcd-time-pair" aria-live="off">
+              <span id="bar-elapsed">0:00</span>
+              <span class="am-lcd-time-sep">/</span>
+              <span id="bar-remaining">-0:00</span>
+            </span>
+            <button type="button" class="am-mini-icon" id="btn-bar-fav" title="Toggle Favorite" aria-label="Toggle Favorite">
+              <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <path d="M10 16.5s-6-3.7-6-8a3.4 3.4 0 0 1 6-2.1A3.4 3.4 0 0 1 16 8.5c0 4.3-6 8-6 8Z" />
+              </svg>
+            </button>
+            <button type="button" class="am-mini-icon" id="btn-bar-more" title="Track Options" aria-label="Track Options">
+              <svg viewBox="0 0 20 20" width="13" height="13" fill="currentColor" aria-hidden="true">
+                <circle cx="4.5" cy="10" r="1.4" />
+                <circle cx="10" cy="10" r="1.4" />
+                <circle cx="15.5" cy="10" r="1.4" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="am-lcd-scrub-wrap">
+          <input type="range" min="0" max="1000" value="0" class="am-scrub" id="bar-seek" aria-label="Seek playback position" />
+        </div>
+      </div>
+
+      <!-- Right Utility Cluster -->
+      <div class="am-topbar-right">
+        <div class="am-volume-group">
+          <button type="button" class="am-mini-icon" id="btn-mute" title="Mute or Unmute" aria-label="Mute or Unmute">
+            <svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor" aria-hidden="true">
+              <path d="M3 8.2v3.6h2.7l3.8 3V5.2l-3.8 3H3Zm9.3 1.8c0-1.1-.6-2-1.5-2.5v5c.9-.5 1.5-1.4 1.5-2.5Zm1.1-4.8-.7.9A5.2 5.2 0 0 1 15 10a5.2 5.2 0 0 1-2.3 3.9l.7.9A6.4 6.4 0 0 0 16.2 10a6.4 6.4 0 0 0-2.8-4.8Z" />
+            </svg>
+          </button>
+          <input type="range" min="0" max="100" value="85" class="am-volume-slider" id="bar-volume" aria-label="Volume" />
+        </div>
+
+        <button type="button" class="am-tool-btn" id="btn-toggle-lyrics" title="Synced Lyrics (L)" aria-label="Toggle Synced Lyrics" aria-pressed="false">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M4.2 4.5h11.6a1.7 1.7 0 0 1 1.7 1.7v6.6a1.7 1.7 0 0 1-1.7 1.7H9.2L5.6 17v-2.5H4.2a1.7 1.7 0 0 1-1.7-1.7V6.2a1.7 1.7 0 0 1 1.7-1.7Z" stroke-linejoin="round" />
+            <path d="M7.5 8.8c0-.8.6-1.4 1.4-1.4m3.4 1.4c0-.8.6-1.4 1.4-1.4" stroke-linecap="round" />
+          </svg>
+        </button>
+
+        <button type="button" class="am-tool-btn active" id="btn-toggle-queue" title="Playing Next Queue (Q)" aria-label="Toggle Playing Next Drawer" aria-pressed="true">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <path d="M4 5.5h12M4 10h12M4 14.5h8" stroke-linecap="round" />
+          </svg>
+        </button>
+
+        <button type="button" class="am-tool-btn" id="btn-miniplayer" title="MiniPlayer Compact Mode (M)" aria-label="Toggle MiniPlayer Mode">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <rect x="2.8" y="3.8" width="14.4" height="12.4" rx="2" />
+            <rect x="9.5" y="9.5" width="5.8" height="4.5" rx="0.9" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
+
+        <button type="button" class="am-tool-btn" id="btn-settings-modal" title="Settings &amp; 10-Band EQ" aria-label="Open Settings and Equalizer">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M4 5v10M10 3.5v13M16 5.5v9" stroke-linecap="round" />
+            <circle cx="4" cy="9" r="1.6" fill="var(--bg-canvas)" />
+            <circle cx="10" cy="12" r="1.6" fill="var(--bg-canvas)" />
+            <circle cx="16" cy="8.5" r="1.6" fill="var(--bg-canvas)" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Body Columns: 260px Translucent Sidebar + Scrollable Main Canvas + 320px Inspector -->
+    <div class="am-body">
+      <div class="am-sidebar-scrim hidden" id="sidebar-scrim"></div>
+      <aside class="am-sidebar" id="sidebar" aria-label="Sidebar Navigation">
+        <div class="am-brand-row">
+          <img src="/assets/lirava-icon.svg" width="20" height="20" alt="" class="am-brand-logo" />
+          <span class="am-brand-title">Lirava Music</span>
+        </div>
+
+        <form class="am-search-box" id="sidebar-search-form" role="search">
+          <svg class="am-search-icon" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="8.8" cy="8.8" r="5.6" />
+            <path d="m13.2 13.2 4 4" stroke-linecap="round" />
+          </svg>
+          <input
+            type="search"
+            id="sidebar-search-input"
+            class="am-search-input"
+            placeholder="Search"
+            autocomplete="off"
+            aria-label="Search music"
+          />
+        </form>
+
+        <div class="am-sidebar-scroll" id="sidebar-nav">
+          <div class="am-section-label">Apple Music</div>
+          <nav class="am-nav-group" aria-label="Apple Music">
+            <button type="button" class="am-nav-item active" data-tab="home">
+              <span class="am-nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
+                  <path d="M3 8.8 10 3l7 5.8v7.4a1 1 0 0 1-1 1h-4.2v-5H8.2v5H4a1 1 0 0 1-1-1V8.8Z" stroke-linejoin="round" />
+                </svg>
+              </span>
+              <span class="am-nav-label">Home</span>
+            </button>
+            <button type="button" class="am-nav-item" data-tab="new">
+              <span class="am-nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
+                  <rect x="3" y="3" width="6" height="6" rx="1.4" />
+                  <rect x="11" y="3" width="6" height="6" rx="1.4" />
+                  <rect x="3" y="11" width="6" height="6" rx="1.4" />
+                  <rect x="11" y="11" width="6" height="6" rx="1.4" />
+                </svg>
+              </span>
+              <span class="am-nav-label">New</span>
+            </button>
+            <button type="button" class="am-nav-item" data-tab="radio">
+              <span class="am-nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
+                  <circle cx="10" cy="10" r="1.8" fill="currentColor" stroke="none" />
+                  <path d="M6.6 13.4a4.8 4.8 0 0 1 0-6.8m6.8 0a4.8 4.8 0 0 1 0 6.8M4.1 15.9a8.4 8.4 0 0 1 0-11.8m11.8 0a8.4 8.4 0 0 1 0 11.8" stroke-linecap="round" />
+                </svg>
+              </span>
+              <span class="am-nav-label">Radio</span>
+            </button>
+          </nav>
+
+          <div class="am-section-label">Library</div>
+          <nav class="am-nav-group" aria-label="Library">
+            <button type="button" class="am-nav-item" data-tab="recent">
+              <span class="am-nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
+                  <circle cx="10" cy="10" r="7" />
+                  <path d="M10 6.2V10l2.6 1.8" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </span>
+              <span class="am-nav-label">Recently Added</span>
+            </button>
+            <button type="button" class="am-nav-item" data-tab="artists">
+              <span class="am-nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
+                  <path d="M11.8 5.8a2.6 2.6 0 1 1-5.2 0 2.6 2.6 0 0 1 5.2 0Z" />
+                  <path d="M13.5 16.5c0-2.3-1.9-4-4.3-4s-4.2 1.7-4.2 4" stroke-linecap="round" />
+                  <path d="M15.8 7.5v4.8a1.4 1.4 0 1 1-1.2-1.4V6.8l2.4-.6v4" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </span>
+              <span class="am-nav-label">Artists</span>
+            </button>
+            <button type="button" class="am-nav-item" data-tab="albums">
+              <span class="am-nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
+                  <rect x="3.2" y="4.5" width="13.6" height="12.5" rx="2" />
+                  <path d="M5.5 2.6h9" stroke-linecap="round" />
+                  <circle cx="10" cy="10.8" r="2.2" />
+                </svg>
+              </span>
+              <span class="am-nav-label">Albums</span>
+            </button>
+            <button type="button" class="am-nav-item" data-tab="songs">
+              <span class="am-nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
+                  <path d="M8 14.5V5.2l7-1.7v9.3" stroke-linecap="round" stroke-linejoin="round" />
+                  <circle cx="6" cy="15" r="2" />
+                  <circle cx="13" cy="13.3" r="2" />
+                </svg>
+              </span>
+              <span class="am-nav-label">Songs</span>
+              <span class="am-nav-count" id="nav-lib-count">0</span>
+            </button>
+            <button type="button" class="am-nav-item" data-tab="favorites">
+              <span class="am-nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
+                  <path d="M10 16.5s-6-3.7-6-8a3.4 3.4 0 0 1 6-2.1A3.4 3.4 0 0 1 16 8.5c0 4.3-6 8-6 8Z" stroke-linejoin="round" />
+                </svg>
+              </span>
+              <span class="am-nav-label">Favorites</span>
+            </button>
+          </nav>
+
+          <div class="am-section-header-row">
+            <span class="am-section-label">Playlists</span>
+            <button type="button" class="am-section-add" id="btn-sidebar-new-pl" title="New Playlist" aria-label="Create New Playlist">+</button>
+          </div>
+          <nav class="am-nav-group" id="sidebar-playlists" aria-label="Playlists"></nav>
+
+          <div class="am-section-label">Devices</div>
+          <nav class="am-nav-group" aria-label="Devices">
+            <button type="button" class="am-nav-item" data-tab="sync">
+              <span class="am-nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.65">
+                  <rect x="6" y="2.6" width="8" height="14.8" rx="1.8" />
+                  <path d="M9 15h2" stroke-linecap="round" />
+                </svg>
+              </span>
+              <span class="am-nav-label">Lirava Link</span>
+              <span class="am-link-status" id="nav-phone-badge">Ready</span>
+            </button>
+          </nav>
+        </div>
+
+        <div class="am-sidebar-footer">
+          <button type="button" class="am-footer-btn" id="btn-theme">Light Mode</button>
+          <button type="button" class="am-footer-btn" id="btn-sidebar-scan">Rescan Library</button>
+        </div>
+      </aside>
+
+      <main class="am-main" id="main-content" tabindex="-1"></main>
+      <aside class="am-inspector" id="inspector-drawer" aria-label="Inspector Drawer"></aside>
+    </div>
+  </div>
+
+  <!-- Compact MiniPlayer Mode (360px floating bar) -->
+  <div class="am-miniplayer hidden" id="miniplayer" role="region" aria-label="Compact MiniPlayer">
+    <div class="am-mp-cover" id="mp-cover"></div>
+    <div class="am-mp-meta">
+      <div class="am-mp-title" id="mp-title">Not Playing</div>
+      <div class="am-mp-artist" id="mp-artist">Select a track</div>
+    </div>
+    <div class="am-mp-controls">
+      <button type="button" class="am-icon-btn" id="mp-prev" aria-label="Previous Track">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true">
+          <path d="M11 6.8v10.4c0 .6-.7 1-1.2.6L2.8 12.6a.75.75 0 0 1 0-1.2l7-5.2c.5-.4 1.2 0 1.2.6Zm10 0v10.4c0 .6-.7 1-1.2.6l-7-5.2a.75.75 0 0 1 0-1.2l7-5.2c.5-.4 1.2 0 1.2.6Z" />
+        </svg>
+      </button>
+      <button type="button" class="am-icon-btn am-play-btn" id="mp-play" aria-label="Play or Pause">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+          <path d="M7.5 5.4v13.2c0 .7.8 1.1 1.4.7l10.2-6.6a.85.85 0 0 0 0-1.4L8.9 4.7c-.6-.4-1.4 0-1.4.7Z" />
+        </svg>
+      </button>
+      <button type="button" class="am-icon-btn" id="mp-next" aria-label="Next Track">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true">
+          <path d="M13 6.8v10.4c0 .6.7 1 1.2.6l7-5.2a.75.75 0 0 0 0-1.2l-7-5.2c-.5-.4-1.2 0-1.2.6Zm-10 0v10.4c0 .6.7 1 1.2.6l7-5.2a.75.75 0 0 0 0-1.2l-7-5.2c-.5-.4-1.2 0-1.2.6Z" />
+        </svg>
+      </button>
+      <button type="button" class="am-icon-btn" id="mp-expand" title="Return to Full Player (M)" aria-label="Expand MiniPlayer">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+          <path d="M12.5 3.5h4v4M7.5 16.5h-4v-4M16.5 3.5 11.5 8.5M3.5 16.5l5-5" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
+    </div>
+    <div class="am-mp-progress-track">
+      <div class="am-mp-progress-fill" id="mp-progress"></div>
+    </div>
+  </div>
+
+  <!-- Fullscreen Ambient Mesh Lyrics & Apple Music Sing Overlay -->
+  <div class="am-fullscreen-lyrics hidden" id="fullscreen-lyrics" role="dialog" aria-modal="true" aria-label="Fullscreen Lyrics and Sing">
+    <div class="am-fs-mesh" id="fs-mesh" aria-hidden="true"></div>
+    <div class="am-fs-scrim" aria-hidden="true"></div>
+    <button type="button" class="am-fs-close" id="btn-fs-close" title="Close Lyrics (Esc)" aria-label="Close Fullscreen Lyrics">
+      <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+        <path d="m5 5 10 10M15 5 5 15" stroke-linecap="round" />
+      </svg>
+    </button>
+
+    <div class="am-fs-grid">
+      <div class="am-fs-player">
+        <div class="am-fs-cover" id="fs-cover"></div>
+        <div class="am-fs-track-meta">
+          <div class="am-fs-meta-text">
+            <div class="am-fs-title" id="fs-title">Not Playing</div>
+            <div class="am-fs-artist" id="fs-artist">Select a track to listen</div>
+          </div>
+          <span class="am-lossless-pill am-fs-pill" id="fs-signal">WebAudio</span>
+        </div>
+
+        <div class="am-fs-scrub-box">
+          <input type="range" min="0" max="1000" value="0" class="am-fs-scrub" id="fs-seek" aria-label="Fullscreen seek position" />
+          <div class="am-fs-times">
+            <span id="fs-elapsed">0:00</span>
+            <span id="fs-remaining">-0:00</span>
+          </div>
+        </div>
+
+        <div class="am-fs-controls">
+          <button type="button" class="am-fs-ctl" id="fs-shuffle" aria-label="Shuffle">
+            <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+              <path d="M3 6h2.8c1.4 0 2.3.8 3.2 2l2.1 3c.9 1.2 1.8 2 3.2 2H17m-2-2 2 2-2 2M3 14h2.8c1.1 0 1.9-.5 2.6-1.3M17 6h-2.7c-1.1 0-1.9.5-2.6 1.3M15 4l2 2-2 2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          <button type="button" class="am-fs-ctl" id="fs-prev" aria-label="Previous Track">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+              <path d="M11 6.8v10.4c0 .6-.7 1-1.2.6L2.8 12.6a.75.75 0 0 1 0-1.2l7-5.2c.5-.4 1.2 0 1.2.6Zm10 0v10.4c0 .6-.7 1-1.2.6l-7-5.2a.75.75 0 0 1 0-1.2l7-5.2c.5-.4 1.2 0 1.2.6Z" />
+            </svg>
+          </button>
+          <button type="button" class="am-fs-ctl am-fs-play" id="fs-play" aria-label="Play or Pause">
+            <svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor" aria-hidden="true">
+              <path d="M7.5 5.4v13.2c0 .7.8 1.1 1.4.7l10.2-6.6a.85.85 0 0 0 0-1.4L8.9 4.7c-.6-.4-1.4 0-1.4.7Z" />
+            </svg>
+          </button>
+          <button type="button" class="am-fs-ctl" id="fs-next" aria-label="Next Track">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+              <path d="M13 6.8v10.4c0 .6.7 1 1.2.6l7-5.2a.75.75 0 0 0 0-1.2l-7-5.2c-.5-.4-1.2 0-1.2.6Zm-10 0v10.4c0 .6.7 1 1.2.6l7-5.2a.75.75 0 0 0 0-1.2l-7-5.2c-.5-.4-1.2 0-1.2.6Z" />
+            </svg>
+          </button>
+          <button type="button" class="am-fs-ctl" id="fs-repeat" aria-label="Repeat Mode">
+            <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+              <path d="M15.5 6.5H6a3.5 3.5 0 0 0-3.5 3.5v.5M14 4.5l2 2-2 2M4.5 13.5H14a3.5 3.5 0 0 0 3.5-3.5v-.5M6 15.5l-2-2 2-2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Apple Music Sing Vocal Attenuation Control -->
+        <div class="am-sing-card">
+          <div class="am-sing-head">
+            <label for="fs-sing-slider" class="am-sing-label">Sing Vocal Attenuation</label>
+            <span class="am-sing-val" id="fs-sing-val">0%</span>
+          </div>
+          <input type="range" min="0" max="100" value="0" class="am-sing-slider" id="fs-sing-slider" />
+          <div class="am-sing-hint" id="fs-sing-hint">Reduces center-panned lead vocals in real time via WebAudio DSP.</div>
+        </div>
+      </div>
+
+      <div class="am-fs-lyrics" id="fs-lyrics-box"></div>
+    </div>
+  </div>
+
+  <!-- Settings & 10-Band WebAudio EQ Modal -->
+  <div class="am-modal-backdrop hidden" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div class="am-modal">
+      <div class="am-modal-header">
+        <h2 id="settings-modal-title" class="am-modal-title">Settings &amp; Audio Engine</h2>
+        <button type="button" class="am-icon-btn" id="btn-close-settings" aria-label="Close Settings">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="m5 5 10 10M15 5 5 15" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+      <div class="am-modal-tabs" role="tablist" aria-label="Settings Sections">
+        <button type="button" class="am-seg-btn active" role="tab" aria-selected="true" data-stab="audio">Playback &amp; Audio</button>
+        <button type="button" class="am-seg-btn" role="tab" aria-selected="false" data-stab="eq">10-Band Equalizer</button>
+        <button type="button" class="am-seg-btn" role="tab" aria-selected="false" data-stab="folders">Library Folders</button>
+      </div>
+      <div class="am-modal-body" id="settings-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Create Playlist Modal -->
+  <div class="am-modal-backdrop hidden" id="playlist-modal" role="dialog" aria-modal="true" aria-labelledby="playlist-modal-title">
+    <div class="am-modal am-modal-compact">
+      <div class="am-modal-header">
+        <h2 id="playlist-modal-title" class="am-modal-title">New Playlist</h2>
+        <button type="button" class="am-icon-btn" id="btn-close-playlist-modal" aria-label="Close New Playlist Dialog">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="m5 5 10 10M15 5 5 15" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+      <form id="create-playlist-form" class="am-modal-body">
+        <label for="new-playlist-name" class="am-field-label">Playlist Name</label>
+        <input type="text" id="new-playlist-name" class="am-text-input" placeholder="e.g. Late Night Lossless" maxlength="80" required />
+        <div class="am-modal-actions">
+          <button type="button" class="am-btn am-btn-secondary" id="btn-cancel-playlist">Cancel</button>
+          <button type="submit" class="am-btn am-btn-primary">Create Playlist</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Signal Path Popover -->
+  <div class="am-popover hidden" id="signal-popover" role="dialog" aria-label="Audio Signal Path"></div>
+
+  <!-- Context Menu Popover -->
+  <div class="am-context-menu hidden" id="context-menu" role="menu"></div>
+
+  <!-- Feedback Toast -->
+  <div class="am-toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

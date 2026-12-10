@@ -1,8 +1,14 @@
-# Built application files
+# Built application & release packages
 *.apk
 *.ap_
 *.aab
 *.dex
+*.exe
+*.tar.gz
+*.zip
+desktop/dist/
+desktop/bin/
+desktop/native/linux/lirava-window
 
 # Keystores & local signing credentials
 *.jks
