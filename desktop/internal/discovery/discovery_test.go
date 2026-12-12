@@ -24,7 +24,7 @@ func TestUdpDiscoveryResponder(t *testing.T) {
 	testPort := ln.LocalAddr().(*net.UDPAddr).Port
 	ln.Close()
 
-	resp := discovery.StartUdpDiscovery(48731, func() string { return "TestHost" }, "2.2.0", testPort)
+	resp := discovery.StartUdpDiscovery(48731, func() string { return "TestHost" }, "2.3.0", testPort)
 	defer resp.Close()
 
 	client, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: testPort})
@@ -51,7 +51,7 @@ func TestUdpDiscoveryResponder(t *testing.T) {
 	if err := json.Unmarshal(buf[:n], &reply); err != nil {
 		t.Fatal(err)
 	}
-	if reply.Magic != discovery.DiscoverMagicHost || reply.Name != "TestHost" || reply.Port != 48731 || reply.Version != "2.2.0" {
+	if reply.Magic != discovery.DiscoverMagicHost || reply.Name != "TestHost" || reply.Port != 48731 || reply.Version != "2.3.0" {
 		t.Fatalf("unexpected discovery reply: %+v", reply)
 	}
 }

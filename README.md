@@ -28,9 +28,9 @@ Download the latest release packages from [GitHub Releases](https://github.com/E
 
 | Platform | Package | Requirements | Notes |
 | :--- | :--- | :--- | :--- |
-| Android | [`Lirava-v2.2.0-release.apk`](https://github.com/Evan1238/Lirava/releases/latest) | Android 8.0+ (`minSdk 26`, `arm64-v8a` / `armeabi-v7a`) | Signed production APK with in-app GitHub Release updates |
-| Windows x64 | [`Lirava-Desktop-v2.2.0-windows-x64.zip`](https://github.com/Evan1238/Lirava/releases/latest) | Windows 10/11 64-bit | Single `Lirava-Desktop.exe` using Edge WebView2 or default browser |
-| Linux x64 | [`Lirava-Desktop-v2.2.0-linux-x64.tar.gz`](https://github.com/Evan1238/Lirava/releases/latest) | 64-bit Linux (`x86_64`) | Static `lirava-desktop` binary plus optional GTK3/WebKit2GTK window and `install-desktop.sh` |
+| Android | [`Lirava-v2.3.0-release.apk`](https://github.com/Evan1238/Lirava/releases/latest) | Android 8.0+ (`minSdk 26`, `arm64-v8a` / `armeabi-v7a`) | Signed production APK with in-app GitHub Release updates |
+| Windows x64 | [`Lirava-Desktop-v2.3.0-windows-x64.zip`](https://github.com/Evan1238/Lirava/releases/latest) | Windows 10/11 64-bit | Single `Lirava-Desktop.exe` using Edge WebView2 or default browser |
+| Linux x64 | [`Lirava-Desktop-v2.3.0-linux-x64.tar.gz`](https://github.com/Evan1238/Lirava/releases/latest) | 64-bit Linux (`x86_64`) | Static `lirava-desktop` binary plus optional GTK3/WebKit2GTK window and `install-desktop.sh` |
 
 ## Desktop Preview
 
@@ -111,7 +111,7 @@ go test -count=1 ./...
 bash packaging/build-all.sh
 ```
 
-`packaging/build-all.sh` outputs `Lirava-Desktop-v2.2.0-linux-x64.tar.gz` and `Lirava-Desktop-v2.2.0-windows-x64.zip` inside `desktop/dist/`. To run directly from source in headless server mode:
+`packaging/build-all.sh` outputs `Lirava-Desktop-v2.3.0-linux-x64.tar.gz` and `Lirava-Desktop-v2.3.0-windows-x64.zip` inside `desktop/dist/`. To run directly from source in headless server mode:
 
 ```bash
 cd desktop
