@@ -13,6 +13,17 @@ data class ChangelogRelease(
 object LiravaChangelog {
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
+            version = "v2.3.0",
+            date = "2026-12-12",
+            headline = "True Dual-Deck AutoMix DJ & Resilient Chunked Offline Downloads",
+            highlights = listOf(
+                "True Overlapping Dual-Deck AutoMix DJ (`CrossfadeController`, `AutomixOutgoingAudioProcessor`, `LiravaPlaybackService`): Pre-cues outgoing tracks onto a dedicated secondary transition deck with equal-power gain blending, smoothstep high-pass bass-swap sweep (40 Hz -> 480 Hz), subtle BPM tempo-match gliding, and zero buffering gaps on online streams.",
+                "Live AutoMix Controls & Mixing Pill (`NowPlayingSheet`, `SettingsScreen`): Tapping the AutoMix pill in Up Next directly toggles AutoMix DJ, the scrubber displays a live Mixing badge during active transitions, and Playback Controls includes a quick AutoMix DJ card.",
+                "Resilient Chunked & Resumable Track Downloader (`TrackDownloader`, `YtStreamResolver`): Downloads audio in bounded 512 KB HTTP Range chunks with per-chunk resume retries, automatic InnerTube client rotation on 403/410/429/EOF, StreamQualityRouter fallback, strict file-size integrity verification, and race-free job tracking.",
+                "Offline Playback & Storage Hygiene (`DownloadStore`, `StreamQualityRouter`): Automatically cleans stale temporary files, respects user download quality presets, supports direct online Hi-Res add-on downloads, and surfaces concise error feedback if retries exhaust.",
+            ),
+        ),
+        ChangelogRelease(
             version = "v2.2.0",
             date = "2026-12-10",
             headline = "Bahasa Indonesia Localization & Silky-Smooth Synced Lyrics Engine",

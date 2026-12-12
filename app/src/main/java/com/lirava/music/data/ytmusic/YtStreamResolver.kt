@@ -175,13 +175,16 @@ class YtStreamResolver(
     suspend fun resolve(
         videoId: String,
         qualityPreset: AudioQualityPreset = AudioQualityPreset.HIGH_QUALITY,
+        forceFresh: Boolean = false,
     ): ResolvedAudioStream? {
         val now = System.currentTimeMillis()
         val cacheKey = "${videoId}_${qualityPreset.name}"
-        streamCache[cacheKey]?.let { cached ->
-            if (now - cached.resolvedAtMs < CACHE_TTL_MS) {
-                latestByVideo[videoId] = cached
-                return cached
+        if (!forceFresh) {
+            streamCache[cacheKey]?.let { cached ->
+                if (now - cached.resolvedAtMs < CACHE_TTL_MS && cached.url.isNotBlank()) {
+                    latestByVideo[videoId] = cached
+                    return cached
+                }
             }
         }
 
@@ -194,36 +197,54 @@ class YtStreamResolver(
             AudioQualityPreset.LOSSLESS,
             AudioQualityPreset.HI_RES_LOSSLESS -> AudioQuality.HIGH
         }
-        val stream = runCatching {
-            extractor.extract(
-                videoId = videoId,
-                hints = ContentHints().withStreamCapabilities(
-                    allowHls = false,
-                    allowSabr = false,
-                    allowBoundedRange = true,
-                ),
-                excludedClients = excluded,
-                audioQuality = requestedQuality,
-                clientPlaybackNonce = generateClientPlaybackNonce(),
-            )
-        }.getOrNull() ?: return null
 
-        val mime = stream.mimeType.orEmpty()
-        val fullMime = if (stream.codecs.isNullOrBlank()) mime else "$mime; codecs=\"${stream.codecs}\""
+        var stream = extractOnce(videoId, requestedQuality, excluded)
+        if ((stream == null || stream.audioUrl.isBlank()) && excluded.isNotEmpty()) {
+            // All previously attempted clients failed or were temporarily excluded; clear and retry cleanly
+            excludedByVideo.remove(videoId)
+            stream = extractOnce(videoId, requestedQuality, emptySet())
+        }
+        if ((stream == null || stream.audioUrl.isBlank()) && requestedQuality != AudioQuality.LOW) {
+            stream = extractOnce(videoId, AudioQuality.LOW, emptySet())
+        }
+        val finalStream = stream?.takeIf { it.audioUrl.isNotBlank() } ?: return null
+
+        val mime = finalStream.mimeType.orEmpty()
+        val fullMime = if (finalStream.codecs.isNullOrBlank()) mime else "$mime; codecs=\"${finalStream.codecs}\""
         val resolved = ResolvedAudioStream(
             videoId = videoId,
-            url = stream.audioUrl,
-            bitrateKbps = ((stream.bitrate ?: 128_000) / 1000).coerceAtLeast(32),
+            url = finalStream.audioUrl,
+            bitrateKbps = ((finalStream.bitrate ?: 128_000) / 1000).coerceAtLeast(32),
             mimeType = fullMime.ifBlank { "audio/webm" },
-            clientName = stream.clientName,
-            profileId = stream.profileId,
-            headers = stream.headers,
-            resolvedAtMs = now,
+            clientName = finalStream.clientName,
+            profileId = finalStream.profileId,
+            headers = finalStream.headers,
+            resolvedAtMs = System.currentTimeMillis(),
         )
         streamCache[cacheKey] = resolved
         latestByVideo[videoId] = resolved
         return resolved
     }
+
+    private suspend fun extractOnce(
+        videoId: String,
+        requestedQuality: AudioQuality,
+        excluded: Set<String>,
+    ) = runCatching {
+        extractor.extract(
+            videoId = videoId,
+            hints = ContentHints().withStreamCapabilities(
+                allowHls = false,
+                allowSabr = false,
+                allowBoundedRange = true,
+            ),
+            excludedClients = excluded,
+            audioQuality = requestedQuality,
+            clientPlaybackNonce = generateClientPlaybackNonce(),
+        )
+    }.onFailure {
+        if (it is CancellationException) throw it
+    }.getOrNull()
 
     fun latestResolvedMeta(videoId: String): ResolvedAudioStream? = latestByVideo[videoId]
 

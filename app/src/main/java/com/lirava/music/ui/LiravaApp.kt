@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -154,7 +155,14 @@ fun LiravaApp(
     val downloadedIds by container.downloadStore.downloadedIds.collectAsStateWithLifecycle()
     val downloadedBytes by container.downloadStore.totalBytes.collectAsStateWithLifecycle()
     val downloadProgress by container.trackDownloader.downloadProgress.collectAsStateWithLifecycle()
+    val downloadError by container.trackDownloader.lastError.collectAsStateWithLifecycle()
     val dacStatus by container.usbDacController.status.collectAsStateWithLifecycle()
+
+    LaunchedEffect(downloadError) {
+        val err = downloadError ?: return@LaunchedEffect
+        Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+        container.trackDownloader.clearError()
+    }
     val savedDeviceProfiles by container.deviceAudioProfileStore.profiles.collectAsStateWithLifecycle()
     val sleepTimer by container.sleepTimerController.state.collectAsStateWithLifecycle()
     val updateState by container.appUpdateManager.state.collectAsStateWithLifecycle()
@@ -1161,6 +1169,7 @@ fun LiravaApp(
                         positionMsFlow = container.playerController.positionMs,
                         liveTelemetryFlow = container.playerController.livePcmTelemetry,
                         activeRouteFlow = container.streamQualityRouter.activeRoute,
+                        automixStateFlow = container.automixState,
                         dacStatus = dacStatus,
                         settings = settings,
                         sleepTimer = sleepTimer,
@@ -1243,6 +1252,9 @@ fun LiravaApp(
                             container.settingsRepository.setAutoPlayMode(
                                 if (enabled) AutoPlayMode.SMART_MIX else AutoPlayMode.OFF,
                             )
+                        },
+                        onToggleAutomix = { enabled ->
+                            container.settingsRepository.setAutomixEnabled(enabled)
                         },
                         onOpenEqualizer = {
                             closeNowPlaying(immediate = true)

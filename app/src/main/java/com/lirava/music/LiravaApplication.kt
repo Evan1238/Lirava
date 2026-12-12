@@ -18,12 +18,14 @@ import com.lirava.music.data.sync.ServiceSyncManager
 import com.lirava.music.data.update.AppUpdateManager
 import com.lirava.music.data.ytmusic.YtMusicClient
 import com.lirava.music.data.ytmusic.YtStreamResolver
+import com.lirava.music.playback.AutomixLiveState
 import com.lirava.music.playback.NetworkQualityMonitor
 import com.lirava.music.playback.PlayerController
 import com.lirava.music.playback.SleepTimerController
 import com.lirava.music.playback.StreamQualityRouter
 import com.lirava.music.playback.dac.UsbDacController
 import com.lirava.music.playback.dsp.EqualizerAudioProcessor
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class AppContainer(context: Context) {
     val settingsRepository = SettingsRepository(context)
@@ -37,8 +39,8 @@ class AppContainer(context: Context) {
     val addonManager = AddonManager(context, ytMusicClient.okHttpClient)
     val serviceSyncManager = ServiceSyncManager(context, ytMusicClient, libraryStore)
     val ytStreamResolver = YtStreamResolver(context, ytMusicClient.okHttpClient)
-    val trackDownloader = TrackDownloader(context, ytStreamResolver, ytMusicClient.okHttpClient, downloadStore)
     val equalizerProcessor = EqualizerAudioProcessor()
+    val automixState = MutableStateFlow(AutomixLiveState())
     val usbDacController = UsbDacController(context)
     val sleepTimerController = SleepTimerController()
     val lyricsRepository = LyricsRepository(context, ytMusicClient.okHttpClient, addonManager)
@@ -64,6 +66,14 @@ class AppContainer(context: Context) {
         ytStreamResolver = ytStreamResolver,
         localCatalogProvider = { playerController.currentLocalCatalog() },
         okHttpClient = ytMusicClient.okHttpClient,
+    )
+    val trackDownloader = TrackDownloader(
+        context = context,
+        ytStreamResolver = ytStreamResolver,
+        okHttpClient = ytMusicClient.okHttpClient,
+        downloadStore = downloadStore,
+        streamQualityRouter = streamQualityRouter,
+        downloadQualityProvider = { settingsRepository.settings.value.downloadQuality },
     )
     val desktopSyncManager = DesktopSyncManager(
         context = context,

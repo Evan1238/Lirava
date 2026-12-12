@@ -347,8 +347,11 @@ fun SettingsScreen(
                     }
                     SettingsGroupDivider()
                     SettingsToggleRow(
-                        title = "Automix DJ",
-                        subtitle = tr("Real-time BPM & energy-drop phrase transitions", "Transisi frasa & ketukan BPM real-time"),
+                        title = "AutoMix DJ",
+                        subtitle = tr(
+                            "Overlapping dual-deck BPM & bass-swap DJ transitions",
+                            "Transisi DJ dual-deck tumpang tindih dengan BPM & bass-swap",
+                        ),
                         icon = Icons.Rounded.Tune,
                         checked = settings.automixEnabled,
                         onCheckedChange = settingsRepository::setAutomixEnabled,

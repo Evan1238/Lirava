@@ -201,25 +201,28 @@ class StreamQualityRouter(
         val rawUri = uri.toString()
 
         // Always prioritize locally downloaded offline files before returning cached online URLs
-        if (uri.scheme == "ytmusic") {
-            val videoId = uri.host?.takeIf { it.isNotBlank() }
-                ?: uri.schemeSpecificPart.trimStart('/')
-            val offlineFile = downloadStore.localFileForVideoId(videoId)
-            if (offlineFile != null) {
-                val trackId = trackHint?.id ?: "yt:$videoId"
-                val route = ActiveStreamRoute(
-                    trackId = trackId,
-                    transport = transport,
-                    appliedPreset = preset,
-                    backendLabel = "Offline Download",
-                    bitrateKbps = trackHint?.bitrateKbps ?: 256,
-                    isLossless = trackHint?.isLosslessCodec == true,
-                    upgradedFromYt = false,
-                )
-                val offlineResult = ResolvedRouteResult(Uri.fromFile(offlineFile), emptyMap(), route)
-                if (updateActiveRoute) _activeRoute.value = route
-                return offlineResult
+        val offlineTrackFile = trackHint?.let { downloadStore.localFileForTrackId(it.id) }
+            ?: if (uri.scheme == "ytmusic") {
+                val videoId = uri.host?.takeIf { it.isNotBlank() }
+                    ?: uri.schemeSpecificPart.trimStart('/')
+                downloadStore.localFileForVideoId(videoId)
+            } else {
+                null
             }
+        if (offlineTrackFile != null) {
+            val trackId = trackHint?.id ?: rawUri
+            val route = ActiveStreamRoute(
+                trackId = trackId,
+                transport = transport,
+                appliedPreset = preset,
+                backendLabel = "Offline Download",
+                bitrateKbps = trackHint?.bitrateKbps ?: 256,
+                isLossless = trackHint?.isLosslessCodec == true,
+                upgradedFromYt = false,
+            )
+            val offlineResult = ResolvedRouteResult(Uri.fromFile(offlineTrackFile), emptyMap(), route)
+            if (updateActiveRoute) _activeRoute.value = route
+            return offlineResult
         }
 
         val cacheKey = "${rawUri}_${transport.name}_${preset.name}"

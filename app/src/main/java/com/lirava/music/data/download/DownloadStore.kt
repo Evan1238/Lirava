@@ -70,7 +70,19 @@ class DownloadStore(context: Context) {
     val totalBytes: StateFlow<Long> = _totalBytes.asStateFlow()
 
     init {
-        scope.launch { reload() }
+        scope.launch {
+            cleanupOrphanedTempFiles()
+            reload()
+        }
+    }
+
+    private fun cleanupOrphanedTempFiles() {
+        val cutoffMs = System.currentTimeMillis() - 60 * 60 * 1000L
+        downloadsDir.listFiles()?.forEach { f ->
+            if (f.isFile && f.name.endsWith(".tmp") && f.lastModified() < cutoffMs) {
+                runCatching { f.delete() }
+            }
+        }
     }
 
     fun localFileForVideoId(videoId: String): File? {

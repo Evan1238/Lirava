@@ -100,11 +100,12 @@ class Phase25AppleV2LaunchLyricsDownloadTest {
     }
 
     @Test
-    fun changelogLatestReleaseIsV220AndIconsCountIs17() {
+    fun changelogLatestReleaseIsV230AndIconsCountIs17() {
         val latest = LiravaChangelog.releases.first()
-        assertEquals("v2.2.0", latest.version)
+        assertEquals("v2.3.0", latest.version)
         assertTrue(latest.headline.isNotBlank())
         assertTrue(latest.highlights.size >= 4)
+        assertTrue(LiravaChangelog.releases.any { it.version == "v2.2.0" })
         assertTrue(LiravaChangelog.releases.any { it.version == "v2.1.0" })
         assertTrue(LiravaChangelog.releases.any { it.version == "v2.0.1" })
         assertTrue(LiravaChangelog.releases.any { it.version == "v2.0.0" })

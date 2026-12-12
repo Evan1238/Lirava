@@ -26,6 +26,12 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.lirava.music.LiravaApplication
 import com.lirava.music.MainActivity
+import com.lirava.music.playback.dsp.AutomixOutgoingAudioProcessor
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Foreground Media3 [MediaLibraryService] supporting both local storage URIs
@@ -36,7 +42,9 @@ class LiravaPlaybackService : MediaLibraryService() {
 
     private var mediaLibrarySession: MediaLibrarySession? = null
     private var exoPlayer: ExoPlayer? = null
+    private var automixTailPlayer: ExoPlayer? = null
     private var crossfadeController: CrossfadeController? = null
+    private val serviceIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
@@ -91,11 +99,50 @@ class LiravaPlaybackService : MediaLibraryService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         exoPlayer = player
+
+        val tailSweepProcessor = AutomixOutgoingAudioProcessor()
+        val tailRenderersFactory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(true)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(arrayOf(tailSweepProcessor))
+                .build()
+        }.apply {
+            setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        }
+        val tailLoadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(8_000, 22_000, 800, 1_500)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+        val tailPlayer = ExoPlayer.Builder(this, tailRenderersFactory)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(resolvingFactory))
+            .setLoadControl(tailLoadControl)
+            .setAudioAttributes(audioAttributes, false)
+            .build()
+        automixTailPlayer = tailPlayer
+
         crossfadeController = CrossfadeController(
             player = player,
             settingsFlow = container.settingsRepository.settings,
             equalizerProcessor = container.equalizerProcessor,
             externalVolumeScale = { container.sleepTimerController.volumeMultiplier },
+            tailPlayer = tailPlayer,
+            tailSweepProcessor = tailSweepProcessor,
+            automixStateFlow = container.automixState,
+            isSleepTimerEndOfTrack = { container.sleepTimerController.state.value.endOfTrack },
+            onPrefetchNextTrack = { nextItem ->
+                val uriStr = nextItem.localConfiguration?.uri?.toString().orEmpty()
+                val nextTrack = container.playerController.findTrackByUri(uriStr)
+                if (nextTrack != null) {
+                    serviceIoScope.launch {
+                        runCatching { container.streamQualityRouter.prefetchTrack(nextTrack) }
+                    }
+                }
+            },
         )
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
@@ -165,6 +212,9 @@ class LiravaPlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         crossfadeController?.release()
         crossfadeController = null
+        automixTailPlayer?.release()
+        automixTailPlayer = null
+        serviceIoScope.cancel()
         mediaLibrarySession?.run {
             player.release()
             release()

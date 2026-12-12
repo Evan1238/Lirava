@@ -145,6 +145,7 @@ import com.lirava.music.designsystem.components.bouncableClick
 import com.lirava.music.designsystem.icons.AppleSfIcons
 import com.lirava.music.designsystem.theme.LiravaPalette
 import com.lirava.music.designsystem.theme.LocalReduceAnimations
+import com.lirava.music.designsystem.theme.tr
 import com.lirava.music.model.AudioQualityTier
 import com.lirava.music.model.AudioSettings
 import com.lirava.music.model.AutoPlayMode
@@ -154,6 +155,7 @@ import com.lirava.music.model.formatDurationMs
 import com.lirava.music.playback.AbLoopState
 import com.lirava.music.playback.ActiveStreamRoute
 import com.lirava.music.playback.AudioSignalInfo
+import com.lirava.music.playback.AutomixLiveState
 import com.lirava.music.playback.NetworkTransportType
 import com.lirava.music.playback.PlaybackUiState
 import com.lirava.music.playback.RepeatModeState
@@ -184,6 +186,7 @@ fun NowPlayingSheet(
     positionMsFlow: StateFlow<Long>,
     liveTelemetryFlow: StateFlow<LivePcmTelemetry> = remember { MutableStateFlow(LivePcmTelemetry()) },
     activeRouteFlow: StateFlow<ActiveStreamRoute?> = remember { MutableStateFlow(null) },
+    automixStateFlow: StateFlow<AutomixLiveState> = remember { MutableStateFlow(AutomixLiveState()) },
     dacStatus: UsbDacStatus = UsbDacStatus(),
     settings: AudioSettings,
     sleepTimer: SleepTimerState,
@@ -238,6 +241,7 @@ fun NowPlayingSheet(
     onHandoffToLaptop: () -> Unit = {},
     onStartRadio: () -> Unit = {},
     onToggleAutoplay: (Boolean) -> Unit,
+    onToggleAutomix: (Boolean) -> Unit = {},
     onVolumeChange: (Float) -> Unit,
     hideCoverArtwork: Boolean = false,
     onCoverArtworkBoundsChanged: (Rect) -> Unit = {},
@@ -247,6 +251,7 @@ fun NowPlayingSheet(
     val track = playback.currentTrack ?: return
     val liveTelemetry by liveTelemetryFlow.collectAsStateWithLifecycle()
     val activeRoute by activeRouteFlow.collectAsStateWithLifecycle()
+    val automixState by automixStateFlow.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val reduceAnimations = LocalReduceAnimations.current
     val haptics = LocalHapticFeedback.current
@@ -637,7 +642,12 @@ fun NowPlayingSheet(
                             onToggleShuffle = onToggleShuffle,
                             onCycleRepeat = onCycleRepeat,
                             onToggleAutoplay = onToggleAutoplay,
-                            onOpenControls = { showControlsSheet = true },
+                            onToggleAutomix = {
+                                if (settings.hapticFeedback) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                onToggleAutomix(!settings.automixEnabled)
+                            },
                             onSelectIndex = onPlayQueueItem,
                             onRemoveIndex = onRemoveQueueItem,
                             onMoveIndex = onMoveQueueItem,
@@ -807,7 +817,7 @@ fun NowPlayingSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Sleek Apple Music expanding thin scrubber with Paused / Lossless status pill
+            // Sleek Apple Music expanding thin scrubber with Paused / AutoMix / Lossless status pill
             AppleThinScrubber(
                 positionMsFlow = positionMsFlow,
                 durationMs = playback.durationMs,
@@ -821,12 +831,40 @@ fun NowPlayingSheet(
                                 .padding(horizontal = 8.dp, vertical = 2.dp),
                         ) {
                             Text(
-                                text = "Paused",
+                                text = tr("Paused", "Dijeda"),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 ),
                                 color = Color.White.copy(alpha = 0.88f),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                } else if (automixState.isMixing) {
+                    {
+                        Row(
+                            modifier = Modifier
+                                .appleOverlayChrome(shape = RoundedCornerShape(6.dp), onDarkBackdrop = true)
+                                .bouncableClick(pressedScale = 0.94f) { showControlsSheet = true }
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = AppleSfIcons.AutoMixCircles,
+                                contentDescription = null,
+                                tint = LiravaPalette.AppleCrimson,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = tr("Mixing", "AutoMix"),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = Color.White,
                                 maxLines = 1,
                                 softWrap = false,
                             )
@@ -1068,6 +1106,8 @@ fun NowPlayingSheet(
             PlayerControlsSheetContent(
                 playbackSpeed = settings.playbackSpeed,
                 pureDirectEnabled = settings.pureDirectEnabled,
+                automixEnabled = settings.automixEnabled,
+                automixState = automixState,
                 vocalFocus = settings.vocalFocus,
                 eqEnabled = settings.eqEnabled,
                 eqPresetLabel = settings.eqPreset.label,
@@ -1076,6 +1116,7 @@ fun NowPlayingSheet(
                 bookmarks = bookmarks,
                 currentPositionMs = positionMsFlow.value,
                 onSetPlaybackSpeed = onSetPlaybackSpeed,
+                onToggleAutomix = onToggleAutomix,
                 onSetVocalFocus = onSetVocalFocus,
                 onSetSleepTimer = onSetSleepTimer,
                 onSeekByDeltaMs = onSeekByDeltaMs,
@@ -1241,7 +1282,7 @@ private fun UpNextPanel(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleAutoplay: (Boolean) -> Unit,
-    onOpenControls: () -> Unit,
+    onToggleAutomix: () -> Unit,
     onSelectIndex: (Int) -> Unit,
     onRemoveIndex: (Int) -> Unit,
     onMoveIndex: (Int, Int) -> Unit,
@@ -1307,9 +1348,9 @@ private fun UpNextPanel(
             )
             QueueModePill(
                 icon = AppleSfIcons.AutoMixCircles,
-                desc = "Audio Controls",
+                desc = "AutoMix",
                 active = automixEnabled,
-                onClick = onOpenControls,
+                onClick = onToggleAutomix,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -1696,6 +1737,8 @@ private fun UpNextQueueTrackRow(
 private fun PlayerControlsSheetContent(
     playbackSpeed: Float,
     pureDirectEnabled: Boolean,
+    automixEnabled: Boolean,
+    automixState: AutomixLiveState,
     vocalFocus: Float,
     eqEnabled: Boolean,
     eqPresetLabel: String,
@@ -1704,6 +1747,7 @@ private fun PlayerControlsSheetContent(
     bookmarks: List<TrackBookmark>,
     currentPositionMs: Long,
     onSetPlaybackSpeed: (Float) -> Unit,
+    onToggleAutomix: (Boolean) -> Unit,
     onSetVocalFocus: (Float) -> Unit,
     onSetSleepTimer: (SleepTimerPreset) -> Unit,
     onSeekByDeltaMs: (Long) -> Unit,
@@ -1778,6 +1822,64 @@ private fun PlayerControlsSheetContent(
                 Spacer(modifier = Modifier.width(5.dp))
                 Text("Drive", style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1, softWrap = false)
             }
+        }
+
+        HorizontalDivider(color = Color.White.copy(alpha = 0.12f), modifier = Modifier.padding(vertical = 12.dp))
+
+        // AutoMix DJ Dual-Deck Quick Toggle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (automixEnabled) LiravaPalette.AppleCrimson.copy(alpha = 0.22f) else Color(0xFF232329))
+                .border(
+                    width = 0.8.dp,
+                    color = if (automixEnabled) LiravaPalette.AppleCrimson.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.08f),
+                    shape = RoundedCornerShape(14.dp),
+                )
+                .bouncableClick { onToggleAutomix(!automixEnabled) }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = AppleSfIcons.AutoMixCircles,
+                    contentDescription = null,
+                    tint = if (automixEnabled) LiravaPalette.AppleCrimson else Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = "AutoMix DJ",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                    )
+                    Text(
+                        text = when {
+                            automixState.isMixing -> tr("Mixing tracks live…", "Mencampur lagu sekarang…")
+                            automixEnabled && automixState.detectedBpm != null ->
+                                tr("Dual-deck active · ${automixState.detectedBpm} BPM", "Dual-deck aktif · ${automixState.detectedBpm} BPM")
+                            automixEnabled -> tr("Overlapping BPM & bass-swap transitions", "Transisi tumpang tindih BPM & bass-swap")
+                            else -> tr("Tap to enable seamless DJ transitions", "Ketuk untuk aktifkan transisi DJ halus")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.68f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = if (automixEnabled) tr("On", "Aktif") else tr("Off", "Mati"),
+                style = MaterialTheme.typography.labelLarge,
+                color = if (automixEnabled) LiravaPalette.AppleCrimson else Color.White.copy(alpha = 0.65f),
+            )
         }
 
         HorizontalDivider(color = Color.White.copy(alpha = 0.12f), modifier = Modifier.padding(vertical = 12.dp))
