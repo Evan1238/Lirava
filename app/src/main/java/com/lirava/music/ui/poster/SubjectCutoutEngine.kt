@@ -346,9 +346,11 @@ object SubjectCutoutEngine {
     }
 
     /**
-     * Runs offline ML Kit Selfie Segmentation using a reused segmenter and raw 256x256 mask
-     * for ~4x faster processing, then composites the feathered alpha mask back onto [sourceBitmap]
-     * via `DST_IN` so full source sharpness is preserved.
+     * Studio-grade offline subject cutout pipeline:
+     * 1. High-detail 768px ML Kit Selfie Segmentation raw probability mask
+     * 2. Morphological speckle removal & interior hole closing
+     * 3. O(N) Edge-Aware Guided Image Filter (He et al.) at up to 1024px against source RGB edges
+     * 4. Smootherstep anti-aliased alpha curve + anti-halo edge color decontamination
      */
     suspend fun extractForegroundSubject(sourceBitmap: Bitmap): Bitmap? = withContext(Dispatchers.Default) {
         if (sourceBitmap.isRecycled || sourceBitmap.width <= 4 || sourceBitmap.height <= 4) {
@@ -358,12 +360,14 @@ object SubjectCutoutEngine {
         val segmenter = getOrCreateSegmenter() ?: return@withContext null
         var proxy: Bitmap? = null
         var ownedProxy = false
+        var guideBmp: Bitmap? = null
+        var ownedGuide = false
         var alphaMask: Bitmap? = null
 
         try {
             val maxSide = max(sourceBitmap.width, sourceBitmap.height)
-            if (maxSide > 512) {
-                val scale = 512f / maxSide.toFloat()
+            if (maxSide > 768) {
+                val scale = 768f / maxSide.toFloat()
                 val pw = (sourceBitmap.width * scale).roundToInt().coerceAtLeast(32)
                 val ph = (sourceBitmap.height * scale).roundToInt().coerceAtLeast(32)
                 proxy = Bitmap.createScaledBitmap(sourceBitmap, pw, ph, true)
@@ -394,43 +398,99 @@ object SubjectCutoutEngine {
             val mh = mask.height
             if (mw <= 0 || mh <= 0) return@withContext null
 
-            val total = mw * mh
-            val maskColors = IntArray(total)
+            val rawTotal = mw * mh
+            val rawProbs = FloatArray(rawTotal)
             val buffer = mask.buffer
             buffer.rewind()
             var foregroundCount = 0
-
-            val lowThresh = 0.40f
-            val invSpan = 1f / (0.78f - lowThresh)
-            for (i in 0 until total) {
-                val fgConfidence = if (buffer.remaining() >= 4) buffer.float else 0f
-                val norm = ((fgConfidence - lowThresh) * invSpan).coerceIn(0f, 1f)
-                val smooth = norm * norm * (3f - 2f * norm)
-                val alpha = (smooth * 255f + 0.5f).toInt().coerceIn(0, 255)
-                if (alpha > 110) foregroundCount++
-                maskColors[i] = (alpha shl 24) or 0x00FFFFFF
+            for (i in 0 until rawTotal) {
+                val p = if (buffer.remaining() >= 4) buffer.float.coerceIn(0f, 1f) else 0f
+                rawProbs[i] = p
+                if (p > 0.52f) foregroundCount++
             }
 
             // Skip cutout on pure landscapes where < 2% person pixels were detected
-            if (foregroundCount < total / 50) return@withContext null
+            if (foregroundCount < rawTotal / 50) return@withContext null
 
-            // Draw the 256x256 feathered alpha mask directly with bilinear filtering (saves 14.7MB RAM vs createScaledBitmap)
-            alphaMask = Bitmap.createBitmap(maskColors, mw, mh, Bitmap.Config.ARGB_8888)
+            val cleanedProbs = cleanProbabilityMask(rawProbs, mw, mh)
+
+            // Build high-res RGB guide bitmap (up to 1024px) for edge-aware guided matting
+            val matteMaxSide = 1024
+            val gw: Int
+            val gh: Int
+            if (maxSide > matteMaxSide) {
+                val scale = matteMaxSide.toFloat() / maxSide.toFloat()
+                gw = (sourceBitmap.width * scale).roundToInt().coerceAtLeast(mw)
+                gh = (sourceBitmap.height * scale).roundToInt().coerceAtLeast(mh)
+                guideBmp = Bitmap.createScaledBitmap(sourceBitmap, gw, gh, true)
+                ownedGuide = guideBmp !== sourceBitmap
+            } else {
+                gw = sourceBitmap.width
+                gh = sourceBitmap.height
+                guideBmp = if (sourceBitmap.config == Bitmap.Config.ARGB_8888) {
+                    sourceBitmap
+                } else {
+                    sourceBitmap.copy(Bitmap.Config.ARGB_8888, false).also { ownedGuide = true }
+                }
+            }
+
+            val guidePixels = IntArray(gw * gh)
+            guideBmp!!.getPixels(guidePixels, 0, gw, 0, 0, gw, gh)
+
+            val guideLuma = FloatArray(gw * gh) { idx ->
+                val px = guidePixels[idx]
+                val r = (px ushr 16) and 0xFF
+                val g = (px ushr 8) and 0xFF
+                val b = px and 0xFF
+                (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+            }
+            val upsampledRough = bilinearUpsampleMask(cleanedProbs, mw, mh, gw, gh)
+            val guidedRadius = (max(gw, gh) / 140).coerceIn(4, 8)
+            val refinedProbs = applyGuidedFilterMatte(
+                guideLuma = guideLuma,
+                roughAlpha = upsampledRough,
+                width = gw,
+                height = gh,
+                radius = guidedRadius,
+                eps = 0.0022f,
+            )
+
+            // Fast path: when source fits within 1024px, composite & decontaminate directly in one pass
+            if (gw == sourceBitmap.width && gh == sourceBitmap.height) {
+                for (i in guidePixels.indices) {
+                    val alpha = refineAlphaCurve(refinedProbs[i])
+                    guidePixels[i] = (alpha shl 24) or (guidePixels[i] and 0x00FFFFFF)
+                }
+                decontaminateEdgeColors(guidePixels, gw, gh)
+                return@withContext Bitmap.createBitmap(guidePixels, gw, gh, Bitmap.Config.ARGB_8888)
+            }
+
+            // Full-res path (e.g. QHD 1440x2560): transfer crisp 1024px guided alpha matte via DST_IN
+            // and apply fast boundary-only color decontamination at full resolution
+            val maskColors = IntArray(gw * gh) { i ->
+                val alpha = refineAlphaCurve(refinedProbs[i])
+                (alpha shl 24) or 0x00FFFFFF
+            }
+            alphaMask = Bitmap.createBitmap(maskColors, gw, gh, Bitmap.Config.ARGB_8888)
             val cutout = Bitmap.createBitmap(sourceBitmap.width, sourceBitmap.height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(cutout)
             canvas.drawBitmap(sourceBitmap, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG))
             val dstInPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
                 xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
             }
-            val srcRect = android.graphics.Rect(0, 0, mw, mh)
+            val srcRect = android.graphics.Rect(0, 0, gw, gh)
             val dstRect = android.graphics.Rect(0, 0, sourceBitmap.width, sourceBitmap.height)
             canvas.drawBitmap(alphaMask, srcRect, dstRect, dstInPaint)
+            decontaminateBitmapEdgesInPlace(cutout)
             cutout
         } catch (_: Throwable) {
             null
         } finally {
             if (ownedProxy && proxy != null && proxy !== sourceBitmap) {
                 runCatching { proxy.recycle() }
+            }
+            if (ownedGuide && guideBmp != null && guideBmp !== sourceBitmap) {
+                runCatching { guideBmp.recycle() }
             }
             if (alphaMask != null) {
                 runCatching { alphaMask.recycle() }
@@ -439,8 +499,246 @@ object SubjectCutoutEngine {
     }
 
     /**
-     * Transfers the alpha mask from a preview-resolution [cachedCutout] onto a full-resolution
-     * [highResSource] via `DST_IN` in ~8ms, avoiding both ML Kit re-inference and blurry RGB upscaling.
+     * Removes isolated stray background speckles and closes single-pixel interior holes
+     * on the raw ML Kit probability map before guided upsampling.
+     */
+    internal fun cleanProbabilityMask(probs: FloatArray, width: Int, height: Int): FloatArray {
+        if (width < 3 || height < 3 || probs.size < width * height) return probs.copyOf()
+        val out = probs.copyOf()
+        for (y in 1 until height - 1) {
+            val row = y * width
+            for (x in 1 until width - 1) {
+                val idx = row + x
+                val c = probs[idx]
+                var highNeighbors = 0
+                var solidNeighbors = 0
+                var sum = 0f
+                for (dy in -1..1) {
+                    val nRow = (y + dy) * width
+                    for (dx in -1..1) {
+                        if (dx == 0 && dy == 0) continue
+                        val v = probs[nRow + x + dx]
+                        sum += v
+                        if (v >= 0.48f) highNeighbors++
+                        if (v >= 0.72f) solidNeighbors++
+                    }
+                }
+                out[idx] = when {
+                    c < 0.65f && highNeighbors <= 2 -> c * 0.2f
+                    c > 0.22f && solidNeighbors >= 6 -> max(c, (sum / 8f))
+                    else -> c
+                }
+            }
+        }
+        return out
+    }
+
+    /**
+     * Fast O(N) Edge-Aware Guided Image Filter (He et al.) using separable sliding-window box sums.
+     * Snaps a coarse segmentation matte onto crisp luminance edges of the source photo.
+     */
+    internal fun applyGuidedFilterMatte(
+        guideLuma: FloatArray,
+        roughAlpha: FloatArray,
+        width: Int,
+        height: Int,
+        radius: Int = 6,
+        eps: Float = 0.0022f,
+    ): FloatArray {
+        val n = width * height
+        if (n <= 0 || guideLuma.size < n || roughAlpha.size < n) return roughAlpha.copyOf()
+        val r = radius.coerceIn(1, 16)
+        val scratch = FloatArray(n)
+
+        val meanI = boxFilterSeparable(guideLuma, width, height, r, scratch)
+        val meanP = boxFilterSeparable(roughAlpha, width, height, r, scratch)
+
+        val ip = FloatArray(n) { guideLuma[it] * roughAlpha[it] }
+        val meanIp = boxFilterSeparable(ip, width, height, r, scratch)
+
+        val ii = FloatArray(n) { guideLuma[it] * guideLuma[it] }
+        val meanIi = boxFilterSeparable(ii, width, height, r, scratch)
+
+        val a = FloatArray(n)
+        val b = FloatArray(n)
+        val safeEps = eps.coerceAtLeast(1e-5f)
+        for (i in 0 until n) {
+            val varI = (meanIi[i] - meanI[i] * meanI[i]).coerceAtLeast(0f)
+            val covIp = meanIp[i] - meanI[i] * meanP[i]
+            val ai = covIp / (varI + safeEps)
+            a[i] = ai
+            b[i] = meanP[i] - ai * meanI[i]
+        }
+
+        val meanA = boxFilterSeparable(a, width, height, r, scratch)
+        val meanB = boxFilterSeparable(b, width, height, r, scratch)
+        return FloatArray(n) { i ->
+            (meanA[i] * guideLuma[i] + meanB[i]).coerceIn(0f, 1f)
+        }
+    }
+
+    private fun boxFilterSeparable(
+        src: FloatArray,
+        width: Int,
+        height: Int,
+        radius: Int,
+        horizScratch: FloatArray,
+    ): FloatArray {
+        val dst = FloatArray(width * height)
+        // Horizontal sliding sum
+        for (y in 0 until height) {
+            val row = y * width
+            var sum = 0f
+            var count = 0
+            val initEnd = minOf(radius, width - 1)
+            for (x in 0..initEnd) {
+                sum += src[row + x]
+                count++
+            }
+            for (x in 0 until width) {
+                horizScratch[row + x] = sum / count.toFloat()
+                val addIdx = x + radius + 1
+                if (addIdx < width) {
+                    sum += src[row + addIdx]
+                    count++
+                }
+                val remIdx = x - radius
+                if (remIdx >= 0) {
+                    sum -= src[row + remIdx]
+                    count--
+                }
+            }
+        }
+        // Vertical sliding sum
+        for (x in 0 until width) {
+            var sum = 0f
+            var count = 0
+            val initEnd = minOf(radius, height - 1)
+            for (y in 0..initEnd) {
+                sum += horizScratch[y * width + x]
+                count++
+            }
+            for (y in 0 until height) {
+                dst[y * width + x] = sum / count.toFloat()
+                val addY = y + radius + 1
+                if (addY < height) {
+                    sum += horizScratch[addY * width + x]
+                    count++
+                }
+                val remY = y - radius
+                if (remY >= 0) {
+                    sum -= horizScratch[remY * width + x]
+                    count--
+                }
+            }
+        }
+        return dst
+    }
+
+    private fun bilinearUpsampleMask(
+        src: FloatArray,
+        sw: Int,
+        sh: Int,
+        dw: Int,
+        dh: Int,
+    ): FloatArray {
+        if (sw == dw && sh == dh) return src.copyOf()
+        val out = FloatArray(dw * dh)
+        val scaleX = if (dw > 1) (sw - 1).toFloat() / (dw - 1).toFloat() else 0f
+        val scaleY = if (dh > 1) (sh - 1).toFloat() / (dh - 1).toFloat() else 0f
+        for (y in 0 until dh) {
+            val fy = y * scaleY
+            val y0 = fy.toInt().coerceIn(0, sh - 1)
+            val y1 = (y0 + 1).coerceAtMost(sh - 1)
+            val ty = fy - y0
+            val row0 = y0 * sw
+            val row1 = y1 * sw
+            val dstRow = y * dw
+            for (x in 0 until dw) {
+                val fx = x * scaleX
+                val x0 = fx.toInt().coerceIn(0, sw - 1)
+                val x1 = (x0 + 1).coerceAtMost(sw - 1)
+                val tx = fx - x0
+                val top = src[row0 + x0] * (1f - tx) + src[row0 + x1] * tx
+                val bot = src[row1 + x0] * (1f - tx) + src[row1 + x1] * tx
+                out[dstRow + x] = top * (1f - ty) + bot * ty
+            }
+        }
+        return out
+    }
+
+    internal fun refineAlphaCurve(prob: Float): Int {
+        val low = 0.26f
+        val high = 0.80f
+        val norm = ((prob - low) / (high - low)).coerceIn(0f, 1f)
+        // 5th-order smootherstep for crisp anti-aliased edge without jaggedness
+        val smooth = norm * norm * norm * (norm * (norm * 6f - 15f) + 10f)
+        return (smooth * 255f + 0.5f).toInt().coerceIn(0, 255)
+    }
+
+    /**
+     * Eliminates bright/colored background halos on semi-transparent boundary pixels
+     * by pulling pure foreground RGB from nearby opaque interior pixels (`alpha >= 235`).
+     */
+    internal fun decontaminateEdgeColors(argb: IntArray, width: Int, height: Int) {
+        if (width < 5 || height < 5 || argb.size < width * height) return
+        val snapshot = argb.copyOf()
+        for (y in 2 until height - 2) {
+            val row = y * width
+            for (x in 2 until width - 2) {
+                val idx = row + x
+                val px = snapshot[idx]
+                val a = (px ushr 24) and 0xFF
+                if (a !in 2..244) continue
+
+                var sumR = 0
+                var sumG = 0
+                var sumB = 0
+                var count = 0
+                for (dy in -2..2) {
+                    val nRow = (y + dy) * width
+                    for (dx in -2..2) {
+                        val npx = snapshot[nRow + x + dx]
+                        val na = (npx ushr 24) and 0xFF
+                        if (na >= 235) {
+                            sumR += (npx ushr 16) and 0xFF
+                            sumG += (npx ushr 8) and 0xFF
+                            sumB += npx and 0xFF
+                            count++
+                        }
+                    }
+                }
+                if (count > 0) {
+                    val fgR = sumR / count
+                    val fgG = sumG / count
+                    val fgB = sumB / count
+                    val curR = (px ushr 16) and 0xFF
+                    val curG = (px ushr 8) and 0xFF
+                    val curB = px and 0xFF
+                    // Stronger pull toward pure foreground RGB as alpha gets thinner
+                    val pull = (1f - a / 255f).coerceIn(0.25f, 0.92f)
+                    val outR = (curR + ((fgR - curR) * pull)).roundToInt().coerceIn(0, 255)
+                    val outG = (curG + ((fgG - curG) * pull)).roundToInt().coerceIn(0, 255)
+                    val outB = (curB + ((fgB - curB) * pull)).roundToInt().coerceIn(0, 255)
+                    argb[idx] = (a shl 24) or (outR shl 16) or (outG shl 8) or outB
+                }
+            }
+        }
+    }
+
+    private fun decontaminateBitmapEdgesInPlace(bitmap: Bitmap) {
+        if (!bitmap.isMutable || bitmap.width < 5 || bitmap.height < 5) return
+        val w = bitmap.width
+        val h = bitmap.height
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        decontaminateEdgeColors(pixels, w, h)
+        bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+    }
+
+    /**
+     * Transfers the refined alpha mask from a preview-resolution [cachedCutout] onto a full-resolution
+     * [highResSource] via `DST_IN` and cleans boundary color halos so QHD exports stay crisp.
      */
     fun reapplyAlphaMask(highResSource: Bitmap, cachedCutout: Bitmap): Bitmap? {
         if (highResSource.isRecycled || cachedCutout.isRecycled) return null
@@ -455,6 +753,7 @@ object SubjectCutoutEngine {
             val srcRect = android.graphics.Rect(0, 0, cachedCutout.width, cachedCutout.height)
             val dstRect = android.graphics.Rect(0, 0, highResSource.width, highResSource.height)
             canvas.drawBitmap(cachedCutout, srcRect, dstRect, dstInPaint)
+            decontaminateBitmapEdgesInPlace(out)
             out
         }.getOrNull()
     }

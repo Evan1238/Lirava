@@ -204,7 +204,7 @@ object PosterRenderer {
                 async(Dispatchers.IO) {
                     val uriStr = customArtworks[slot.track.id] ?: slot.track.artworkUri
                     val bmp = uriStr?.takeIf { !it.startsWith("preview://") }?.let {
-                        loadHighResArtworkBitmap(context, it, okHttpClient, maxDim = 1080)
+                        loadHighResArtworkBitmap(context, it, okHttpClient, maxDim = 1440)
                     }
                     val tint = bmp?.let {
                         runCatching {
@@ -221,7 +221,7 @@ object PosterRenderer {
                 .associate { st ->
                     st.uid to async(Dispatchers.IO) {
                         val uriStr = st.uri ?: return@async null
-                        val rawBmp = loadUriBitmap(context, Uri.parse(uriStr), okHttpClient, maxDim = 640) ?: return@async null
+                        val rawBmp = loadUriBitmap(context, Uri.parse(uriStr), okHttpClient, maxDim = 1440) ?: return@async null
                         val cutout = runCatching { SubjectCutoutEngine.extractForegroundSubject(rawBmp) }.getOrNull()
                         if (cutout != null && cutout !== rawBmp && !rawBmp.isRecycled) {
                             rawBmp.recycle()
@@ -262,7 +262,7 @@ object PosterRenderer {
             val rawBg = when (config.backgroundStyle) {
                 PosterBackgroundStyle.BLURRED_COVER -> {
                     covers.firstOrNull { it != null && !it.isRecycled }?.let { cover ->
-                        fastBoxBlur(cover, radius = 16, maxDim = 720)
+                        fastBoxBlur(cover, radius = 16, maxDim = 1080)
                     }
                 }
                 PosterBackgroundStyle.ORIGINAL -> rawPhotoOrVideoBg
@@ -272,7 +272,7 @@ object PosterRenderer {
             // Run proportional glass blur and high-res subject cutout concurrently
             val blurDef = async(Dispatchers.Default) {
                 val blurSource = rawBg ?: covers.firstOrNull { it != null && !it.isRecycled }
-                blurSource?.let { fastBoxBlur(it, radius = (12 + (config.glass.frost * 6f)).roundToInt(), maxDim = 360) }
+                blurSource?.let { fastBoxBlur(it, radius = (12 + (config.glass.frost * 6f)).roundToInt(), maxDim = 720) }
             }
             val cutoutDef = async(Dispatchers.Default) {
                 if (config.backgroundStyle != PosterBackgroundStyle.ORIGINAL) return@async null
@@ -297,7 +297,7 @@ object PosterRenderer {
             val finalBg = if (rawBg != null && config.backgroundStyle == PosterBackgroundStyle.ORIGINAL && config.adjustments.blur > 0.05f) {
                 val radius = (config.adjustments.blur * 16f).toInt().coerceIn(2, 16)
                 withContext(Dispatchers.Default) {
-                    fastBoxBlur(rawBg, radius = radius, maxDim = 720).also {
+                    fastBoxBlur(rawBg, radius = radius, maxDim = 1080).also {
                         if (it !== rawBg) rawBg.recycle()
                     }
                 }

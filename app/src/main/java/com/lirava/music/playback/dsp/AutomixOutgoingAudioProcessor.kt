@@ -8,24 +8,49 @@ import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.tanh
 
 /**
- * Zero-allocation high-pass bass-swap [AudioProcessor] attached exclusively to the
- * outgoing AutoMix transition deck so outgoing kick/sub-bass clears cleanly as the
- * incoming track fades in on the primary deck.
+ * Sample-accurate dual-stage (12 dB/oct) high-pass bass-swap and smooth gain [AudioProcessor]
+ * attached exclusively to the outgoing AutoMix transition deck (`automixTailPlayer`).
+ *
+ * Uses per-sample exponential smoothing on both gain and sweep cutoff so deck handovers
+ * and fades are 100% click-free and free of AudioTrack zipper noise.
  */
 @OptIn(UnstableApi::class)
 class AutomixOutgoingAudioProcessor : BaseAudioProcessor() {
 
     @Volatile
-    private var sweepAmount = 0f
+    private var targetSweepAmount = 0f
 
-    private val hpPrevIn = DoubleArray(8)
-    private val hpPrevOut = DoubleArray(8)
+    @Volatile
+    private var targetDeckGain = 1f
+
+    private var smoothedSweep = 0.0
+    private var smoothedGain = 1.0
+
+    // Two cascaded 1-pole high-pass stages (12 dB/oct) per channel (up to 8 channels)
+    private val hp1PrevIn = DoubleArray(8)
+    private val hp1PrevOut = DoubleArray(8)
+    private val hp2PrevIn = DoubleArray(8)
+    private val hp2PrevOut = DoubleArray(8)
 
     fun setSweepAmount(amount: Float) {
-        sweepAmount = amount.coerceIn(0f, 1f)
+        targetSweepAmount = amount.coerceIn(0f, 1f)
+    }
+
+    fun setDeckGain(gain: Float) {
+        targetDeckGain = gain.coerceIn(0f, 1f)
+    }
+
+    fun snapGainAndSweep(gain: Float, sweep: Float = 0f) {
+        val g = gain.coerceIn(0f, 1f)
+        val s = sweep.coerceIn(0f, 1f)
+        targetDeckGain = g
+        targetSweepAmount = s
+        smoothedGain = g.toDouble()
+        smoothedSweep = s.toDouble()
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -42,9 +67,13 @@ class AutomixOutgoingAudioProcessor : BaseAudioProcessor() {
         val remaining = inputBuffer.remaining()
         if (remaining <= 0) return
 
-        val sweep = sweepAmount
+        val goalSweep = targetSweepAmount.toDouble()
+        val goalGain = targetDeckGain.toDouble()
         val outputBuffer = replaceOutputBuffer(remaining)
-        if (sweep <= 0.005f) {
+
+        val bypassGain = abs(goalGain - 1.0) < 0.0005 && abs(smoothedGain - 1.0) < 0.0005
+        val bypassSweep = goalSweep <= 0.004 && smoothedSweep <= 0.004
+        if (bypassGain && bypassSweep) {
             outputBuffer.put(inputBuffer)
             outputBuffer.flip()
             return
@@ -57,7 +86,7 @@ class AutomixOutgoingAudioProcessor : BaseAudioProcessor() {
             outputBuffer.order(ByteOrder.LITTLE_ENDIAN)
         }
 
-        val channels = inputAudioFormat.channelCount.coerceIn(1, hpPrevIn.size)
+        val channels = inputAudioFormat.channelCount.coerceIn(1, hp1PrevIn.size)
         val sr = inputAudioFormat.sampleRate.coerceAtLeast(8_000)
         val encoding = inputAudioFormat.encoding
         val bytesPerSample = when (encoding) {
@@ -66,27 +95,56 @@ class AutomixOutgoingAudioProcessor : BaseAudioProcessor() {
             else -> 2
         }
 
-        // Smooth DJ high-pass sweep from 40 Hz -> 480 Hz to clear low-end mud during transitions
-        val cutoffHz = 40.0 + sweep.toDouble() * 440.0
-        val rc = 1.0 / (2.0 * PI * cutoffHz)
+        // ~8ms smoothing constant for zipper-free gain & filter glide
+        val smoothCoeff = 1.0 - kotlin.math.exp(-1.0 / (sr.toDouble() * 0.008))
         val dt = 1.0 / sr.toDouble()
-        val hpAlpha = rc / (rc + dt)
-
         val frames = (remaining / bytesPerSample) / channels
+
+        var currentGain = smoothedGain
+        var currentSweep = smoothedSweep
+
         for (frame in 0 until frames) {
+            currentGain += (goalGain - currentGain) * smoothCoeff
+            currentSweep += (goalSweep - currentSweep) * smoothCoeff
+
+            val applyFilter = currentSweep > 0.004
+            val hpAlpha = if (applyFilter) {
+                // Exponential perceptual sweep from 38 Hz -> 520 Hz
+                val cutoffHz = 38.0 * Math.pow(13.68, currentSweep)
+                val rc = 1.0 / (2.0 * PI * cutoffHz)
+                rc / (rc + dt)
+            } else {
+                0.0
+            }
+
             for (ch in 0 until channels) {
-                val sample = readSampleNormalized(inputBuffer, encoding)
-                val y = hpAlpha * (hpPrevOut[ch] + sample - hpPrevIn[ch])
-                hpPrevIn[ch] = sample
-                hpPrevOut[ch] = if (y.isFinite()) y else 0.0
-                val limited = if (hpPrevOut[ch] > 0.98 || hpPrevOut[ch] < -0.98) {
-                    tanh(hpPrevOut[ch])
+                var sample = readSampleNormalized(inputBuffer, encoding)
+                if (applyFilter) {
+                    val y1 = hpAlpha * (hp1PrevOut[ch] + sample - hp1PrevIn[ch])
+                    hp1PrevIn[ch] = sample
+                    hp1PrevOut[ch] = if (y1.isFinite()) y1 else 0.0
+
+                    val y2 = hpAlpha * (hp2PrevOut[ch] + hp1PrevOut[ch] - hp2PrevIn[ch])
+                    hp2PrevIn[ch] = hp1PrevOut[ch]
+                    hp2PrevOut[ch] = if (y2.isFinite()) y2 else 0.0
+
+                    // Cross-blend dry/filtered smoothly for the very first 12% of sweep so onset is invisible
+                    val wetMix = (currentSweep / 0.12).coerceIn(0.0, 1.0)
+                    sample = sample * (1.0 - wetMix) + hp2PrevOut[ch] * wetMix
                 } else {
-                    hpPrevOut[ch]
+                    hp1PrevIn[ch] = sample
+                    hp1PrevOut[ch] = sample
+                    hp2PrevIn[ch] = sample
+                    hp2PrevOut[ch] = sample
                 }
+                sample *= currentGain
+                val limited = if (sample > 0.98 || sample < -0.98) tanh(sample) else sample
                 writeSampleNormalized(outputBuffer, encoding, limited)
             }
         }
+        smoothedGain = currentGain
+        smoothedSweep = currentSweep
+
         while (inputBuffer.hasRemaining()) {
             outputBuffer.put(inputBuffer.get())
         }
@@ -94,14 +152,21 @@ class AutomixOutgoingAudioProcessor : BaseAudioProcessor() {
     }
 
     override fun onFlush() {
-        hpPrevIn.fill(0.0)
-        hpPrevOut.fill(0.0)
+        hp1PrevIn.fill(0.0)
+        hp1PrevOut.fill(0.0)
+        hp2PrevIn.fill(0.0)
+        hp2PrevOut.fill(0.0)
     }
 
     override fun onReset() {
-        hpPrevIn.fill(0.0)
-        hpPrevOut.fill(0.0)
-        sweepAmount = 0f
+        hp1PrevIn.fill(0.0)
+        hp1PrevOut.fill(0.0)
+        hp2PrevIn.fill(0.0)
+        hp2PrevOut.fill(0.0)
+        targetSweepAmount = 0f
+        targetDeckGain = 1f
+        smoothedSweep = 0.0
+        smoothedGain = 1.0
     }
 
     private fun readSampleNormalized(buf: ByteBuffer, encoding: Int): Double = when (encoding) {

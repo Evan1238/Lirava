@@ -13,6 +13,17 @@ data class ChangelogRelease(
 object LiravaChangelog {
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
+            version = "v2.4.0",
+            date = "2026-12-13",
+            headline = "Seamless AutoMix, Studio Poster Cutout & Apple Music Settings Polish",
+            highlights = listOf(
+                "Smoother AutoMix transitions with zero-click dual-deck handover, 60 Hz Perlin smootherstep curves, 12 dB/oct outgoing bass-swap sweep, and complementary incoming bass ducking.",
+                "Studio-grade Poster background cutout using 768px segmentation, morphological noise cleanup, high-resolution edge-aware guided matting, and anti-halo color decontamination.",
+                "Higher Poster export fidelity with sharper 1440px cover & sticker assets, 720px frosted-glass refraction, 18 Mbps 1080p H.264 video, and 320 kbps AAC audio.",
+                "Unified iOS 26 Song Transitions selector (Off, AutoMix, Crossfade), clean Apple-style About sheet, and a redesigned What's New in Lirava experience.",
+            ),
+        ),
+        ChangelogRelease(
             version = "v2.3.0",
             date = "2026-12-12",
             headline = "True Dual-Deck AutoMix DJ & Resilient Chunked Offline Downloads",

@@ -911,13 +911,14 @@ object PosterVideoExporter {
         val allowHighProfile = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         val candidates = if (preferFullHd) {
             listOf(
+                Triple(resolveExportDimensions(aspectRatio, preferFullHd = true), 18_000_000, allowHighProfile),
                 Triple(resolveExportDimensions(aspectRatio, preferFullHd = true), 14_000_000, allowHighProfile),
                 Triple(resolveExportDimensions(aspectRatio, preferFullHd = true), 10_000_000, false),
-                Triple(resolveExportDimensions(aspectRatio, preferFullHd = false), 7_000_000, false),
+                Triple(resolveExportDimensions(aspectRatio, preferFullHd = false), 8_000_000, false),
             )
         } else {
             listOf(
-                Triple(resolveExportDimensions(aspectRatio, preferFullHd = false), 7_000_000, false),
+                Triple(resolveExportDimensions(aspectRatio, preferFullHd = false), 8_000_000, false),
             )
         }
         var lastError: Throwable? = null
@@ -929,7 +930,7 @@ object PosterVideoExporter {
                     setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                     setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
                     setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
                     }
@@ -1157,7 +1158,7 @@ object PosterVideoExporter {
             encSampleRate = clamped.sampleRateHz
             encChannels = clamped.channelCount
             downsampleFactor = clamped.downsampleFactor
-            for (bitrate in intArrayOf(256_000, 192_000)) {
+            for (bitrate in intArrayOf(320_000, 256_000, 192_000)) {
                 var candidate: MediaCodec? = null
                 try {
                     val aacFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, encSampleRate, encChannels).apply {

@@ -42,6 +42,8 @@ import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LaptopMac
@@ -97,6 +99,7 @@ import com.lirava.music.designsystem.components.SettingsRow
 import com.lirava.music.designsystem.components.SettingsSectionHeader
 import com.lirava.music.designsystem.components.SettingsSliderRow
 import com.lirava.music.designsystem.components.SettingsToggleRow
+import com.lirava.music.designsystem.icons.AppleSfIcons
 import com.lirava.music.designsystem.theme.LiravaPalette
 import com.lirava.music.designsystem.theme.LocalIsIndonesian
 import com.lirava.music.designsystem.theme.LocalLiravaTokens
@@ -180,7 +183,7 @@ fun SettingsScreen(
     val isId = LocalIsIndonesian.current
     var activePicker by remember { mutableStateOf<SettingsPickerKind?>(null) }
     var showAboutSheet by remember { mutableStateOf(false) }
-    var showChangelog by remember { mutableStateOf(false) }
+    var showWhatsNewSheet by remember { mutableStateOf(false) }
     var showClearDownloadsDialog by remember { mutableStateOf(false) }
 
     Column(
@@ -326,37 +329,130 @@ fun SettingsScreen(
             item {
                 SettingsSectionHeader(tr("Audio & Playback", "Audio & Pemutaran"))
                 SettingsGroupCard {
-                    SettingsToggleRow(
-                        title = "Crossfade",
-                        subtitle = tr("Equal-power blend between consecutive songs", "Transisi halus antar lagu secara berurutan"),
-                        icon = Icons.Rounded.Waves,
-                        checked = settings.crossfadeEnabled,
-                        onCheckedChange = settingsRepository::setCrossfadeEnabled,
-                        hapticsEnabled = settings.hapticFeedback,
-                    )
-                    if (settings.crossfadeEnabled) {
+                    // iOS 26 Apple Music unified Song Transitions selector: Off · AutoMix · Crossfade
+                    val transitionMode = when {
+                        settings.automixEnabled -> 1
+                        settings.crossfadeEnabled && settings.crossfadeSeconds > 0 -> 2
+                        else -> 0
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = AppleSfIcons.AutoMixCircles,
+                                contentDescription = null,
+                                tint = tokens.accentColor,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = tr("Song Transitions", "Transisi Lagu"),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = when (transitionMode) {
+                                    1 -> "AutoMix"
+                                    2 -> "Crossfade"
+                                    else -> tr("Off", "Mati")
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = tokens.secondaryText,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            listOf(
+                                0 to tr("Off", "Mati"),
+                                1 to "AutoMix",
+                                2 to "Crossfade",
+                            ).forEach { (mode, label) ->
+                                val selected = transitionMode == mode
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(
+                                            if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                                        )
+                                        .clickable {
+                                            when (mode) {
+                                                0 -> {
+                                                    settingsRepository.setAutomixEnabled(false)
+                                                    settingsRepository.setCrossfadeEnabled(false)
+                                                }
+                                                1 -> {
+                                                    settingsRepository.setCrossfadeEnabled(false)
+                                                    settingsRepository.setAutomixEnabled(true)
+                                                }
+                                                2 -> {
+                                                    settingsRepository.setAutomixEnabled(false)
+                                                    if (settings.crossfadeSeconds <= 0) {
+                                                        settingsRepository.setCrossfadeSeconds(5)
+                                                    }
+                                                    settingsRepository.setCrossfadeEnabled(true)
+                                                }
+                                            }
+                                        }
+                                        .padding(vertical = 7.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        ),
+                                        color = if (selected) MaterialTheme.colorScheme.onSurface else tokens.secondaryText,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = when (transitionMode) {
+                                1 -> tr(
+                                    "AutoMix blends songs seamlessly like a DJ, matching rhythm and bass transitions.",
+                                    "AutoMix memadukan lagu secara halus seperti DJ dengan transisi ritme dan bass.",
+                                )
+                                2 -> tr(
+                                    "Smoothly fades out the current song while fading in the next.",
+                                    "Mengecilkan lagu saat ini secara halus bersamaan dengan lagu berikutnya.",
+                                )
+                                else -> tr(
+                                    "Play songs back to back with no overlap.",
+                                    "Putar lagu berurutan tanpa tumpang tindih.",
+                                )
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
+                            color = tokens.secondaryText,
+                        )
+                    }
+                    if (transitionMode == 2) {
                         SettingsGroupDivider()
                         SettingsSliderRow(
                             title = tr("Crossfade Duration", "Durasi Crossfade"),
                             valueLabel = "${settings.crossfadeSeconds}s",
                             value = settings.crossfadeSeconds.toFloat(),
-                            valueRange = 0f..12f,
-                            steps = 11,
+                            valueRange = 1f..12f,
+                            steps = 10,
                             onValueChange = { settingsRepository.setCrossfadeSeconds(it.roundToInt()) },
                         )
                     }
-                    SettingsGroupDivider()
-                    SettingsToggleRow(
-                        title = "AutoMix DJ",
-                        subtitle = tr(
-                            "Overlapping dual-deck BPM & bass-swap DJ transitions",
-                            "Transisi DJ dual-deck tumpang tindih dengan BPM & bass-swap",
-                        ),
-                        icon = Icons.Rounded.Tune,
-                        checked = settings.automixEnabled,
-                        onCheckedChange = settingsRepository::setAutomixEnabled,
-                        hapticsEnabled = settings.hapticFeedback,
-                    )
                     SettingsGroupDivider()
                     SettingsRow(
                         title = tr("Sleep Timer", "Pengatur Waktu Tidur"),
@@ -610,19 +706,19 @@ fun SettingsScreen(
                 }
             }
 
-            // 8. About & Changelog
+            // 8. About (Apple iOS Settings style)
             item {
                 SettingsSectionHeader(tr("About", "Tentang"))
                 SettingsGroupCard {
                     val available = updateState.availableUpdate
                     SettingsRow(
-                        title = tr("Check for Updates", "Periksa Pembaruan"),
+                        title = tr("Software Update", "Pembaruan Perangkat Lunak"),
                         subtitle = when {
-                            updateState.isChecking -> tr("Checking GitHub Releases...", "Memeriksa rilis GitHub...")
-                            available != null -> tr("Update ${available.tagName} is ready to install", "Pembaruan ${available.tagName} siap dipasang")
-                            updateState.isUpToDateNotice -> tr("You are running the latest version (v${BuildConfig.VERSION_NAME})", "Versi terbaru sudah terpasang (v${BuildConfig.VERSION_NAME})")
+                            updateState.isChecking -> tr("Checking for updates…", "Memeriksa pembaruan…")
+                            available != null -> tr("Lirava ${available.tagName} is available", "Lirava ${available.tagName} tersedia")
+                            updateState.isUpToDateNotice -> tr("Lirava is up to date", "Lirava sudah versi terbaru")
                             !updateState.errorMessage.isNullOrBlank() -> updateState.errorMessage!!
-                            else -> tr("Checks public GitHub Releases automatically", "Memeriksa rilis GitHub secara otomatis")
+                            else -> tr("Version ${BuildConfig.VERSION_NAME}", "Versi ${BuildConfig.VERSION_NAME}")
                         },
                         icon = Icons.Rounded.SystemUpdate,
                         valueText = when {
@@ -635,19 +731,19 @@ fun SettingsScreen(
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = tr("About Lirava", "Tentang Lirava"),
-                        subtitle = tr("Developed by vanxx · App info & audio engine", "Dikembangkan oleh vanxx · Info aplikasi & audio"),
-                        icon = Icons.Rounded.Info,
+                        title = tr("What's New in Lirava", "Yang Baru di Lirava"),
+                        subtitle = tr("Explore the latest features in this version", "Lihat fitur terbaru di versi ini"),
+                        icon = Icons.Rounded.AutoAwesome,
                         valueText = "v${BuildConfig.VERSION_NAME}",
-                        onClick = { showAboutSheet = true },
+                        onClick = { showWhatsNewSheet = true },
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = tr("Changelog & Release Notes", "Catatan Rilis"),
-                        subtitle = tr("${LiravaChangelog.releases.size} releases · Latest feature updates", "${LiravaChangelog.releases.size} rilis · Pembaruan fitur terbaru"),
-                        icon = Icons.Rounded.History,
-                        valueText = LiravaChangelog.releases.firstOrNull()?.version,
-                        onClick = { showChangelog = true },
+                        title = tr("About", "Tentang Lirava"),
+                        subtitle = tr("Version, audio capabilities & developer", "Versi, kemampuan audio & pengembang"),
+                        icon = Icons.Rounded.Info,
+                        valueText = BuildConfig.VERSION_NAME,
+                        onClick = { showAboutSheet = true },
                     )
                 }
             }
@@ -806,55 +902,67 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(68.dp)
+                        .size(72.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .background(LiravaPalette.AppleCrimson),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = "Lirava Emblem",
+                        imageVector = AppleSfIcons.LosslessWave,
+                        contentDescription = "Lirava",
                         tint = Color.White,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(36.dp),
                     )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
                 Text(
                     text = "Lirava",
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(tokens.cardColor)
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = "v${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = tokens.accentColor,
-                    )
-                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = tr("Version ${BuildConfig.VERSION_NAME}", "Versi ${BuildConfig.VERSION_NAME}"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.secondaryText,
+                )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = "Hi-Res Lossless music player with Liquid Glass design, time-synced lyrics, and Story Poster Studio. Built for audio clarity and a clean, personal listening experience.",
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 18.5.sp),
+                    text = tr(
+                        "A personal Hi-Res Lossless music experience with Liquid Glass design, AutoMix transitions, synced lyrics, and Story Poster Studio.",
+                        "Pengalaman musik Hi-Res Lossless pribadi dengan desain Liquid Glass, transisi AutoMix, lirik tersinkronisasi, dan Story Poster Studio.",
+                    ),
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
                     color = tokens.secondaryText,
                     textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp),
                 )
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
                 SettingsGroupCard {
                     SettingsRow(
-                        title = "Developer",
-                        subtitle = "Lirava Independent Developer",
+                        title = tr("Name", "Nama"),
+                        icon = Icons.Rounded.Info,
+                        valueText = "Lirava",
+                        showChevron = false,
+                        onClick = null,
+                    )
+                    SettingsGroupDivider()
+                    SettingsRow(
+                        title = tr("Version", "Versi"),
+                        icon = Icons.Rounded.SystemUpdate,
+                        valueText = BuildConfig.VERSION_NAME,
+                        showChevron = false,
+                        onClick = null,
+                    )
+                    SettingsGroupDivider()
+                    SettingsRow(
+                        title = tr("Developer", "Pengembang"),
                         icon = Icons.Rounded.Person,
                         valueText = "vanxx",
                         showChevron = false,
@@ -862,53 +970,25 @@ fun SettingsScreen(
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = "Audio Engine",
-                        subtitle = "Media3 Float32 PCM · Pure Direct · 10-Band EQ",
+                        title = tr("Audio Quality", "Kualitas Audio"),
                         icon = Icons.Rounded.GraphicEq,
-                        valueText = "Hi-Res",
+                        valueText = "Hi-Res Lossless",
                         showChevron = false,
                         onClick = null,
                     )
                     SettingsGroupDivider()
                     SettingsRow(
-                        title = "Poster Studio",
-                        subtitle = "QHD PNG & 1080p 30fps MP4 · Auvalys · Best Part",
-                        icon = Icons.Rounded.PhotoLibrary,
-                        valueText = "2m",
-                        showChevron = false,
-                        onClick = null,
-                    )
-                    SettingsGroupDivider()
-                    SettingsRow(
-                        title = "Sync",
-                        subtitle = "Lirava Link (Android ↔ Linux Desktop)",
+                        title = "Lirava Link",
                         icon = Icons.Rounded.LaptopMac,
-                        valueText = "LAN/USB",
+                        valueText = "Android ↔ Desktop",
                         showChevron = false,
                         onClick = null,
                     )
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
-                Button(
-                    onClick = {
-                        showAboutSheet = false
-                        showChangelog = true
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("View Changelog", fontWeight = FontWeight.SemiBold)
-                }
-                Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Built for music lovers · © 2026 vanxx",
+                    text = "© 2026 vanxx",
                     style = MaterialTheme.typography.labelSmall,
                     color = tokens.secondaryText,
                     textAlign = TextAlign.Center,
@@ -918,9 +998,9 @@ fun SettingsScreen(
         }
     }
 
-    if (showChangelog) {
+    if (showWhatsNewSheet) {
         ModalBottomSheet(
-            onDismissRequest = { showChangelog = false },
+            onDismissRequest = { showWhatsNewSheet = false },
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
@@ -928,65 +1008,128 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = "Lirava Changelog",
-                    style = MaterialTheme.typography.headlineMedium,
+                    text = tr("What's New in\nLirava", "Yang Baru di\nLirava"),
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontSize = 28.sp,
+                        lineHeight = 33.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Current build: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})",
+                    text = tr("Version ${BuildConfig.VERSION_NAME}", "Versi ${BuildConfig.VERSION_NAME}"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = tokens.secondaryText,
                 )
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(26.dp))
 
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                val features = listOf(
+                    Triple(
+                        AppleSfIcons.AutoMixCircles,
+                        tr("Seamless AutoMix", "AutoMix Lebih Halus"),
+                        tr(
+                            "Dual-deck transitions blend songs smoothly with rhythmic bass-swap filtering and zero silence between tracks.",
+                            "Transisi dual-deck memadukan lagu secara mulus dengan bass-swap ritmis tanpa jeda hening antar lagu.",
+                        ),
+                    ),
+                    Triple(
+                        Icons.Rounded.AutoAwesome,
+                        tr("Studio Poster Cutout", "Potongan Latar Poster Presisi"),
+                        tr(
+                            "Edge-aware subject matting removes background halos cleanly with sharper QHD photo and 1080p motion exports.",
+                            "Pemisahan subjek presisi menghilangkan halo latar belakang dengan hasil ekspor foto QHD dan video 1080p lebih tajam.",
+                        ),
+                    ),
+                    Triple(
+                        Icons.Rounded.CloudDownload,
+                        tr("Reliable Offline Downloads", "Unduhan Offline Lebih Andal"),
+                        tr(
+                            "Resumable chunked transfers with automatic source fallback keep playlists downloading smoothly even on unstable networks.",
+                            "Transfer bertahap dengan resume otomatis dan cadangan sumber membuat unduhan lagu dan playlist jauh lebih stabil.",
+                        ),
+                    ),
+                    Triple(
+                        Icons.Rounded.Translate,
+                        tr("Bahasa Indonesia & Smooth Lyrics", "Bahasa Indonesia & Lirik Halus"),
+                        tr(
+                            "Switch effortlessly between English and Bahasa Indonesia with fluid, jitter-free time-synced lyrics.",
+                            "Ganti bahasa Inggris dan Indonesia langsung di Pengaturan dengan pergeseran lirik yang mulus.",
+                        ),
+                    ),
+                )
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    items(LiravaChangelog.releases, key = { it.version }) { release ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(tokens.cardColor)
-                                .padding(16.dp),
+                    features.forEach { (icon, title, body) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(LiravaPalette.AppleCrimson.copy(alpha = 0.13f)),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    text = release.version,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = tokens.accentColor,
-                                )
-                                Text(
-                                    text = release.date,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = tokens.secondaryText,
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = LiravaPalette.AppleCrimson,
+                                    modifier = Modifier.size(22.dp),
                                 )
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = release.headline,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            release.highlights.forEach { bullet ->
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "• $bullet",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 17.5.sp),
+                                    text = title,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = 15.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = body,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 13.5.sp,
+                                        lineHeight = 18.5.sp,
+                                    ),
                                     color = tokens.secondaryText,
-                                    modifier = Modifier.padding(vertical = 2.dp),
                                 )
                             }
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(28.dp))
+                Button(
+                    onClick = { showWhatsNewSheet = false },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LiravaPalette.AppleCrimson,
+                        contentColor = Color.White,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                ) {
+                    Text(
+                        text = tr("Continue", "Lanjutkan"),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
             }
         }
     }

@@ -30,9 +30,14 @@ class AutomixAndDownloadResilienceTest {
 
             val plainMix = CrossfadeMath.computeDualDeckMix(p, automixEnabled = false)
             assertEquals(0f, plainMix.outgoingBassCut, 0.0001f)
+            assertEquals(0f, plainMix.incomingBassDuck, 0.0001f)
         }
+        val startDj = CrossfadeMath.computeDualDeckMix(0.05f, automixEnabled = true)
         val midDj = CrossfadeMath.computeDualDeckMix(0.5f, automixEnabled = true)
+        val endDj = CrossfadeMath.computeDualDeckMix(0.95f, automixEnabled = true)
         assertEquals(0.5f, midDj.outgoingBassCut, 0.001f)
+        assertTrue(startDj.incomingBassDuck > midDj.incomingBassDuck)
+        assertEquals(0f, endDj.incomingBassDuck, 0.001f)
     }
 
     @Test

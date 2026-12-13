@@ -51,6 +51,15 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
     private var configDirty = true
     @Volatile
     private var automixSweepAmount = 0f
+    @Volatile
+    private var automixIncomingBassDuck = 0f
+    @Volatile
+    private var automixDeckGain = 1f
+
+    private var smoothedDeckGain = 1.0
+    private var smoothedIncomingDuck = 0.0
+    private val inHpPrevIn = DoubleArray(8)
+    private val inHpPrevOut = DoubleArray(8)
 
     private var activePureDirect = false
     private var activeEqEnabled = false
@@ -113,6 +122,28 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
         automixSweepAmount = amount.coerceIn(0f, 1f)
     }
 
+    /**
+     * Smoothly ducks sub-bass (< 220 Hz) on the incoming AutoMix track while the outgoing
+     * track still holds the low end, creating a clean DJ bass-swap transition.
+     */
+    fun setAutomixIncomingBassDuck(amount: Float) {
+        automixIncomingBassDuck = amount.coerceIn(0f, 1f)
+    }
+
+    /**
+     * Sample-smoothed deck gain multiplier (`0f..1f`) eliminating AudioTrack zipper noise
+     * during dual-deck AutoMix handovers and fades.
+     */
+    fun setAutomixDeckGain(gain: Float) {
+        automixDeckGain = gain.coerceIn(0f, 1f)
+    }
+
+    fun resetAutomixMixDsp() {
+        automixSweepAmount = 0f
+        automixIncomingBassDuck = 0f
+        automixDeckGain = 1f
+    }
+
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         val (bitDepth, isFloat) = when (inputAudioFormat.encoding) {
             C.ENCODING_PCM_16BIT -> 16 to false
@@ -145,9 +176,13 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
         val sr = inputAudioFormat.sampleRate.coerceAtLeast(8_000)
         val encoding = inputAudioFormat.encoding
         val sweep = automixSweepAmount
+        val targetDuck = automixIncomingBassDuck.toDouble()
+        val targetMixGain = automixDeckGain.toDouble()
 
         val applyBalance = abs(activeBalance) > 0.01f
         val applySweep = activeAutomix && sweep > 0.005f
+        val applyIncomingDuck = activeAutomix && (targetDuck > 0.005 || smoothedIncomingDuck > 0.005)
+        val applyMixGain = abs(targetMixGain - 1.0) > 0.0005 || abs(smoothedDeckGain - 1.0) > 0.0005
         val applyBass = activeBassBoostDb > 0.1f
         val applySpatial = activeSpatialWidth > 0.02f && !activeMono
         val applyVocalFocus = abs(activeVocalFocus) > 0.02f && !activeMono && channels >= 2
@@ -157,6 +192,8 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
                 !activeSoundCheck &&
                 !applyBalance &&
                 !applySweep &&
+                !applyIncomingDuck &&
+                !applyMixGain &&
                 !applyBass &&
                 !applySpatial &&
                 !applyVocalFocus &&
@@ -210,8 +247,22 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
 
         val bytesPerSample = bytesPerSampleForEncoding(encoding)
         val frames = (remaining / bytesPerSample) / channels
+        val mixSmoothCoeff = 1.0 - kotlin.math.exp(-1.0 / (sr.toDouble() * 0.008))
+        val inHpAlpha = run {
+            val rc = 1.0 / (2.0 * PI * 210.0)
+            val dt = 1.0 / sr.toDouble()
+            rc / (rc + dt)
+        }
+        var curMixGain = smoothedDeckGain
+        var curDuck = smoothedIncomingDuck
 
         for (frame in 0 until frames) {
+            if (applyMixGain) {
+                curMixGain += (targetMixGain - curMixGain) * mixSmoothCoeff
+            }
+            if (applyIncomingDuck) {
+                curDuck += (targetDuck - curDuck) * mixSmoothCoeff
+            }
             var monoSum = 0.0
             var peakInFrame = 0.0
             for (ch in 0 until channels) {
@@ -235,6 +286,15 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
                     hpPrevIn[ch] = sample
                     hpPrevOut[ch] = if (y.isFinite()) y else 0.0
                     sample = hpPrevOut[ch]
+                }
+                if (applyIncomingDuck && curDuck > 0.004) {
+                    val yIn = inHpAlpha * (inHpPrevOut[ch] + sample - inHpPrevIn[ch])
+                    inHpPrevIn[ch] = sample
+                    inHpPrevOut[ch] = if (yIn.isFinite()) yIn else 0.0
+                    sample = sample * (1.0 - curDuck) + inHpPrevOut[ch] * curDuck
+                } else {
+                    inHpPrevIn[ch] = sample
+                    inHpPrevOut[ch] = sample
                 }
                 frameScratch[ch] = sample
                 monoSum += sample
@@ -283,6 +343,7 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
                 var outS = frameScratch[ch]
                 frameEnergy += outS * outS
                 if (applySc) outS *= scCurrentGain
+                if (applyMixGain) outS *= curMixGain
                 val limited = softLimit(outS)
                 writeSampleNormalized(outputBuffer, encoding, limited)
             }
@@ -292,6 +353,8 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
             if (analyzeSpectrum) spectrumAnalyzer.onSample(monoFrame, sr)
             if (applySc) updateSoundCheckEnvelope(frameEnergy / channels)
         }
+        smoothedDeckGain = curMixGain
+        smoothedIncomingDuck = curDuck
         while (inputBuffer.hasRemaining()) {
             outputBuffer.put(inputBuffer.get())
         }
@@ -370,6 +433,8 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
         bassShelf.resetState()
         hpPrevIn.fill(0.0)
         hpPrevOut.fill(0.0)
+        inHpPrevIn.fill(0.0)
+        inHpPrevOut.fill(0.0)
         vocalMidLow1 = 0.0
         vocalMidLow2 = 0.0
         automixAnalyzer.reset()
@@ -384,6 +449,13 @@ class EqualizerAudioProcessor : BaseAudioProcessor() {
         bassShelf.resetState()
         hpPrevIn.fill(0.0)
         hpPrevOut.fill(0.0)
+        inHpPrevIn.fill(0.0)
+        inHpPrevOut.fill(0.0)
+        automixSweepAmount = 0f
+        automixIncomingBassDuck = 0f
+        automixDeckGain = 1f
+        smoothedDeckGain = 1.0
+        smoothedIncomingDuck = 0.0
         vocalMidLow1 = 0.0
         vocalMidLow2 = 0.0
         automixAnalyzer.reset()

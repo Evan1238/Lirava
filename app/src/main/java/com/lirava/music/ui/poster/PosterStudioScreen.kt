@@ -497,7 +497,7 @@ fun PosterStudioScreen(
                         return@forEach
                     }
                     val bmp = runCatching {
-                        SubjectCutoutEngine.decodeSafeOrientedBitmap(context, Uri.parse(uriStr), maxDim = 640)
+                        SubjectCutoutEngine.decodeSafeOrientedBitmap(context, Uri.parse(uriStr), maxDim = 960)
                     }.getOrNull()
                     if (bmp != null) {
                         val cut = runCatching { SubjectCutoutEngine.extractForegroundSubject(bmp) }.getOrNull()
