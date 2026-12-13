@@ -25,14 +25,14 @@ android {
         applicationId = "com.lirava.music"
         minSdk = 26
         targetSdk = 36
-        versionCode = 34
-        versionName = "2.4.0"
+        versionCode = 35
+        versionName = "2.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     androidResources {
-        noCompress += "ttf"
+        noCompress += listOf("ttf", "onnx")
         localeFilters += listOf("en", "in", "id")
     }
 
@@ -130,6 +130,7 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.palette.ktx)
     implementation(libs.mlkit.segmentation.selfie)
+    implementation(libs.onnxruntime.android)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 

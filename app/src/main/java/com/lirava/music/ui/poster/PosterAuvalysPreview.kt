@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
@@ -82,6 +83,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -114,6 +116,8 @@ internal fun AuvalysPosterStagePreview(
     onTransformText: (String, Float, Float, Float, Float) -> Unit,
     onSelectSticker: (String) -> Unit,
     onTransformSticker: (String, Float, Float, Float, Float) -> Unit,
+    onClearSelection: () -> Unit = {},
+    onTransformPhoto: (Float, Float, Float, Float) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val cmFilter = remember(config.adjustments, config.look.grade) {
@@ -129,6 +133,11 @@ internal fun AuvalysPosterStagePreview(
         cutoutBitmap?.takeIf { !it.isRecycled }?.asImageBitmap()
     }
     var videoSurfaceReady by remember(videoBgUri) { mutableStateOf(false) }
+    val currentClearSelection by rememberUpdatedState(onClearSelection)
+    val currentTransformPhoto by rememberUpdatedState(onTransformPhoto)
+    val currentCanTransformBg by rememberUpdatedState(
+        config.backgroundUri != null && config.backgroundStyle == PosterBackgroundStyle.ORIGINAL,
+    )
 
     BoxWithConstraints(
         modifier = modifier
@@ -147,12 +156,38 @@ internal fun AuvalysPosterStagePreview(
         val boxH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val photoT = config.photoTransform
         val photoContentScale = if (photoT.fitToScreen) ContentScale.Fit else ContentScale.Crop
+        val effectiveBgBlur = if (config.backgroundStyle == PosterBackgroundStyle.ORIGINAL) {
+            val dofBlur = if (config.enableSubjectCutout && cutoutImageBitmap != null) {
+                (config.glass.depthOfField * 0.72f).coerceIn(0f, 0.72f)
+            } else {
+                0f
+            }
+            maxOf(config.adjustments.blur, dofBlur)
+        } else {
+            0f
+        }
 
-        // Layer 1: Background Style (Asli / Sampul Buram / Gradasi / Polos) + Ken Burns
+        // Empty-canvas gesture catcher: tap deselects overlays; drag/pinch pans & zooms background photo/video
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(boxW, boxH) {
+                    detectTapGestures { currentClearSelection() }
+                }
+                .pointerInput(boxW, boxH) {
+                    detectTransformGestures { _, pan, zoom, rotation ->
+                        if (currentCanTransformBg) {
+                            currentTransformPhoto(pan.x / boxW, pan.y / boxH, zoom, rotation)
+                        }
+                    }
+                },
+        )
+
+        // Layer 1: Background Style (Original / Blurred Cover / Gradient / Plain) + Ken Burns + Portrait DoF Bokeh
         if (previewImageBitmap != null &&
             (config.backgroundStyle == PosterBackgroundStyle.ORIGINAL || config.backgroundStyle == PosterBackgroundStyle.BLURRED_COVER)
         ) {
-            val useHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && config.adjustments.blur > 0.05f
+            val useHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && effectiveBgBlur > 0.05f
             Image(
                 bitmap = previewImageBitmap,
                 contentDescription = null,
@@ -165,7 +200,7 @@ internal fun AuvalysPosterStagePreview(
                         val kb = if (animateMotion && !config.backgroundIsVideo) {
                             1f + 0.04f * ((sin(phase * 2f * PI.toFloat()) + 1f) * 0.5f)
                         } else 1f
-                        val z = photoT.zoom.coerceIn(0.6f, 2.5f) * kb
+                        val z = photoT.zoom.coerceIn(0.65f, 2.8f) * kb
                         scaleX = if (photoT.mirror) -z else z
                         scaleY = z
                         translationX = photoT.panX * boxW
@@ -173,11 +208,11 @@ internal fun AuvalysPosterStagePreview(
                         rotationZ = photoT.rotationDeg
                     }
                     .then(
-                        if (useHardwareBlur) Modifier.blur((config.adjustments.blur * 14f).dp) else Modifier,
+                        if (useHardwareBlur) Modifier.blur((effectiveBgBlur * 16f).dp) else Modifier,
                     ),
             )
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
-                config.adjustments.blur > 0.05f &&
+                effectiveBgBlur > 0.05f &&
                 blurredImageBitmap != null &&
                 videoBgUri.isNullOrBlank()
             ) {
@@ -193,10 +228,13 @@ internal fun AuvalysPosterStagePreview(
                             val kb = if (animateMotion && !config.backgroundIsVideo) {
                                 1f + 0.04f * ((sin(phase * 2f * PI.toFloat()) + 1f) * 0.5f)
                             } else 1f
-                            val z = photoT.zoom.coerceIn(0.6f, 2.5f) * kb
+                            val z = photoT.zoom.coerceIn(0.65f, 2.8f) * kb
                             scaleX = if (photoT.mirror) -z else z
                             scaleY = z
-                            alpha = config.adjustments.blur.coerceIn(0f, 1f)
+                            translationX = photoT.panX * boxW
+                            translationY = photoT.panY * boxH
+                            rotationZ = photoT.rotationDeg
+                            alpha = effectiveBgBlur.coerceIn(0f, 1f)
                         },
                 )
             }
@@ -208,10 +246,18 @@ internal fun AuvalysPosterStagePreview(
                 isPlaying = isVideoPlaying,
                 adjustments = config.adjustments,
                 colorGrade = config.look.grade,
+                photoTransform = photoT,
+                effectiveBlur = effectiveBgBlur,
                 onFirstFrameRendered = { videoSurfaceReady = true },
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
+                        val z = photoT.zoom.coerceIn(0.65f, 2.8f)
+                        scaleX = if (photoT.mirror) -z else z
+                        scaleY = z
+                        translationX = photoT.panX * boxW
+                        translationY = photoT.panY * boxH
+                        rotationZ = photoT.rotationDeg
                         alpha = if (videoSurfaceReady) 1f else 0f
                     },
             )
@@ -456,11 +502,14 @@ internal fun LiveVideoBackdropView(
     isPlaying: Boolean,
     adjustments: PosterPhotoAdjustments,
     colorGrade: PosterColorGrade,
+    photoTransform: PosterPhotoTransform = PosterPhotoTransform(),
+    effectiveBlur: Float = adjustments.blur,
     onFirstFrameRendered: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val currentIsPlaying by rememberUpdatedState(isPlaying)
+    val currentFitToScreen by rememberUpdatedState(photoTransform.fitToScreen)
     val currentOnReady by rememberUpdatedState(onFirstFrameRendered)
     val playerRef = remember(uriString) { arrayOfNulls<MediaPlayer>(1) }
     val preparedRef = remember(uriString) { booleanArrayOf(false) }
@@ -474,10 +523,18 @@ internal fun LiveVideoBackdropView(
         val vidW = videoSizeRef[0]
         val vidH = videoSizeRef[1]
         if (vw <= 0 || vh <= 0 || vidW <= 0 || vidH <= 0) return
-        val scale = maxOf(vw.toFloat() / vidW, vh.toFloat() / vidH)
+        val scale = if (currentFitToScreen) {
+            minOf(vw.toFloat() / vidW, vh.toFloat() / vidH)
+        } else {
+            maxOf(vw.toFloat() / vidW, vh.toFloat() / vidH)
+        }
         val matrix = AndroidMatrix()
         matrix.setScale((vidW * scale) / vw, (vidH * scale) / vh, vw * 0.5f, vh * 0.5f)
         tv.setTransform(matrix)
+    }
+
+    LaunchedEffect(photoTransform.fitToScreen, uriString) {
+        textureViewRef[0]?.let { applyCenterCrop(it) }
     }
 
     LaunchedEffect(isPlaying, uriString) {
@@ -493,13 +550,13 @@ internal fun LiveVideoBackdropView(
         }
     }
 
-    LaunchedEffect(adjustments, colorGrade, uriString) {
+    LaunchedEffect(adjustments, colorGrade, effectiveBlur, uriString) {
         val tv = textureViewRef[0] ?: return@LaunchedEffect
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val combined = adjustments.toAndroidColorMatrix().apply { postConcat(colorGrade.toColorMatrix()) }
             val colorFx = RenderEffect.createColorFilterEffect(AndroidColorMatrixColorFilter(combined))
-            val finalFx = if (adjustments.blur > 0.05f) {
-                val r = (adjustments.blur * 22f).coerceIn(1f, 32f)
+            val finalFx = if (effectiveBlur > 0.05f) {
+                val r = (effectiveBlur * 22f).coerceIn(1f, 32f)
                 RenderEffect.createChainEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP), colorFx)
             } else {
                 colorFx
@@ -715,13 +772,24 @@ private fun AuvalysFloatingGlassCard(
             },
     ) {
         val rimBoost = 0.55f + config.look.rim.coerceIn(0f, 1f) * 0.45f
-        val rimBrush = Brush.linearGradient(
-            listOf(
-                if (isSelected) Color.White else Color.White.copy(alpha = (0.94f * rimBoost).coerceAtMost(1f)),
-                Color.White.copy(alpha = (0.28f * rimBoost).coerceAtMost(1f)),
-                Color.White.copy(alpha = (0.68f * rimBoost).coerceAtMost(1f)),
-            ),
-        )
+        val isChromaticGlass = config.cardTheme == PosterCardTheme.LIQUID_FROST || config.cardTheme == PosterCardTheme.FROST_LIGHT
+        val rimBrush = if (isChromaticGlass && !isSelected) {
+            Brush.linearGradient(
+                listOf(
+                    Color(0xFFFFE7D9).copy(alpha = (0.94f * rimBoost).coerceAtMost(1f)),
+                    Color(0xFFD8F6FF).copy(alpha = (0.46f * rimBoost).coerceAtMost(1f)),
+                    Color(0xFFE6DCFF).copy(alpha = (0.76f * rimBoost).coerceAtMost(1f)),
+                ),
+            )
+        } else {
+            Brush.linearGradient(
+                listOf(
+                    if (isSelected) Color.White else Color.White.copy(alpha = (0.94f * rimBoost).coerceAtMost(1f)),
+                    Color.White.copy(alpha = (0.28f * rimBoost).coerceAtMost(1f)),
+                    Color.White.copy(alpha = (0.68f * rimBoost).coerceAtMost(1f)),
+                ),
+            )
+        }
 
         Box(
             modifier = Modifier
@@ -1034,26 +1102,37 @@ private fun PosterTextOverlayItem(
     onSelect: () -> Unit,
     onTransform: (Float, Float, Float, Float) -> Unit,
 ) {
+    val currentItem by rememberUpdatedState(item)
     val currentSelect by rememberUpdatedState(onSelect)
     val currentTransform by rememberUpdatedState(onTransform)
     val textColor = Color(item.colorArgb)
     val isLightText = textColor.luminance() > 0.55f
     val fontSize = (15f * item.size.coerceIn(0.5f, 2.2f)).sp
+    var measuredSize by remember(item.uid) { mutableStateOf(IntSize.Zero) }
 
     Box(
         modifier = Modifier
             .offset {
+                val halfW = if (measuredSize.width > 0) measuredSize.width * 0.5f else 64f
+                val halfH = if (measuredSize.height > 0) measuredSize.height * 0.5f else 20f
                 IntOffset(
-                    x = (item.xFrac * boxW - 85f).roundToInt(),
-                    y = (item.yFrac * boxH - 22f).roundToInt(),
+                    x = (item.xFrac * boxW - halfW).roundToInt(),
+                    y = (item.yFrac * boxH - halfH).roundToInt(),
                 )
             }
+            .onSizeChanged { measuredSize = it }
             .graphicsLayer { rotationZ = item.rotationDeg }
             .pointerInput(item.uid) { detectTapGestures { currentSelect() } }
             .pointerInput(item.uid) {
                 detectTransformGestures { _, pan, zoom, rot ->
                     currentSelect()
-                    currentTransform(pan.x, pan.y, zoom, rot)
+                    val (dx, dy) = PosterCardSlot.localPanToCanvasDelta(
+                        panX = pan.x,
+                        panY = pan.y,
+                        rotationDeg = currentItem.rotationDeg,
+                        scale = 1f,
+                    )
+                    currentTransform(dx, dy, zoom, rot)
                 }
             }
             .then(
@@ -1097,6 +1176,7 @@ private fun PosterStickerOverlayItem(
     onTransform: (Float, Float, Float, Float) -> Unit,
 ) {
     val density = LocalDensity.current
+    val currentSticker by rememberUpdatedState(sticker)
     val currentSelect by rememberUpdatedState(onSelect)
     val currentTransform by rememberUpdatedState(onTransform)
     val sizePx = boxW * 0.14f * sticker.size.coerceIn(0.4f, 2.4f)
@@ -1119,7 +1199,14 @@ private fun PosterStickerOverlayItem(
             .pointerInput(sticker.uid) {
                 detectTransformGestures { _, pan, zoom, rot ->
                     currentSelect()
-                    currentTransform(pan.x, pan.y, zoom, rot)
+                    val (dx, dy) = PosterCardSlot.localPanToCanvasDelta(
+                        panX = pan.x,
+                        panY = pan.y,
+                        rotationDeg = currentSticker.rotationDeg,
+                        scale = 1f,
+                        mirrored = currentSticker.mirror,
+                    )
+                    currentTransform(dx, dy, zoom, rot)
                 }
             }
             .then(

@@ -222,7 +222,9 @@ object PosterRenderer {
                     st.uid to async(Dispatchers.IO) {
                         val uriStr = st.uri ?: return@async null
                         val rawBmp = loadUriBitmap(context, Uri.parse(uriStr), okHttpClient, maxDim = 1440) ?: return@async null
-                        val cutout = runCatching { SubjectCutoutEngine.extractForegroundSubject(rawBmp) }.getOrNull()
+                        val cutout = runCatching {
+                            SubjectCutoutEngine.extractForegroundSubject(context, rawBmp, config.cutQuality)
+                        }.getOrNull()
                         if (cutout != null && cutout !== rawBmp && !rawBmp.isRecycled) {
                             rawBmp.recycle()
                         }
@@ -259,7 +261,7 @@ object PosterRenderer {
                 }
             }
 
-            val rawBg = when (config.backgroundStyle) {
+            val rawBgBase = when (config.backgroundStyle) {
                 PosterBackgroundStyle.BLURRED_COVER -> {
                     covers.firstOrNull { it != null && !it.isRecycled }?.let { cover ->
                         fastBoxBlur(cover, radius = 16, maxDim = 1080)
@@ -269,7 +271,37 @@ object PosterRenderer {
                 PosterBackgroundStyle.GRADIENT, PosterBackgroundStyle.PLAIN -> null
             }
 
-            // Run proportional glass blur and high-res subject cutout concurrently
+            // Optional on-device Real-ESRGAN neural photo super-resolution (Enhance / HD 4x)
+            val rawBg = if (rawBgBase != null &&
+                !rawBgBase.isRecycled &&
+                config.backgroundStyle == PosterBackgroundStyle.ORIGINAL &&
+                !config.backgroundIsVideo &&
+                config.enhanceLevel != PosterEnhanceLevel.OFF
+            ) {
+                val enhanced = runCatching {
+                    OnnxPosterAiEngine.enhancePhotoWithRealEsrgan(
+                        context = context,
+                        source = rawBgBase,
+                        level = config.enhanceLevel,
+                        cacheKey = config.backgroundUri,
+                    )
+                }.getOrNull()
+                if (enhanced != null && !enhanced.isRecycled) {
+                    val copied = runCatching { enhanced.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+                    if (copied != null) {
+                        if (rawBgBase !== copied && !rawBgBase.isRecycled) rawBgBase.recycle()
+                        copied
+                    } else {
+                        rawBgBase
+                    }
+                } else {
+                    rawBgBase
+                }
+            } else {
+                rawBgBase
+            }
+
+            // Run proportional glass blur and high-res ONNX MODNet subject cutout concurrently
             val blurDef = async(Dispatchers.Default) {
                 val blurSource = rawBg ?: covers.firstOrNull { it != null && !it.isRecycled }
                 blurSource?.let { fastBoxBlur(it, radius = (12 + (config.glass.frost * 6f)).roundToInt(), maxDim = 720) }
@@ -286,7 +318,7 @@ object PosterRenderer {
                             runCatching { precomputedCutout.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
                         }
                     }
-                    rawBg != null -> SubjectCutoutEngine.extractForegroundSubject(rawBg)
+                    rawBg != null -> SubjectCutoutEngine.extractForegroundSubject(context, rawBg, config.cutQuality)
                     else -> null
                 }
             }
@@ -294,8 +326,19 @@ object PosterRenderer {
             val blurredGlassRefraction = blurDef.await()
             val cutout = cutoutDef.await()
 
-            val finalBg = if (rawBg != null && config.backgroundStyle == PosterBackgroundStyle.ORIGINAL && config.adjustments.blur > 0.05f) {
-                val radius = (config.adjustments.blur * 16f).toInt().coerceIn(2, 16)
+            val effectiveBgBlur = if (config.backgroundStyle == PosterBackgroundStyle.ORIGINAL) {
+                val dofBlur = if (config.enableSubjectCutout && cutout != null && !cutout.isRecycled) {
+                    (config.glass.depthOfField * 0.72f).coerceIn(0f, 0.72f)
+                } else {
+                    0f
+                }
+                maxOf(config.adjustments.blur, dofBlur)
+            } else {
+                0f
+            }
+
+            val finalBg = if (rawBg != null && config.backgroundStyle == PosterBackgroundStyle.ORIGINAL && effectiveBgBlur > 0.05f) {
+                val radius = (effectiveBgBlur * 16f).toInt().coerceIn(2, 16)
                 withContext(Dispatchers.Default) {
                     fastBoxBlur(rawBg, radius = radius, maxDim = 1080).also {
                         if (it !== rawBg) rawBg.recycle()
@@ -659,6 +702,7 @@ object PosterRenderer {
         motionPhase: Float,
         overrideBgFrame: Bitmap? = null,
         overrideBlurredBgFrame: Bitmap? = null,
+        overrideCutoutFrame: Bitmap? = null,
         animateMotion: Boolean = motionPhase > 0f,
         clipProgress: Float = -1f,
         skipBackgroundDraw: Boolean = false,
@@ -674,7 +718,7 @@ object PosterRenderer {
         if (skipBackgroundDraw) {
             canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
         } else if (overrideBgFrame != null && !overrideBgFrame.isRecycled) {
-            drawCenterCropBitmap(canvas, overrideBgFrame, fullDst, 1f, baked.colorFilter)
+            drawPhotoTransformedBitmap(canvas, overrideBgFrame, fullDst, config.photoTransform, 1f, baked.colorFilter)
             val dimAlpha = (config.adjustments.dim.coerceIn(0f, 0.85f) * 255).toInt()
             if (dimAlpha > 0) canvas.drawColor(Color.argb(dimAlpha, 6, 8, 12))
         } else if (baked.gradedStaticBg != null && !baked.gradedStaticBg.isRecycled) {
@@ -742,9 +786,21 @@ object PosterRenderer {
             }
         }
 
-        val cut = baked.gradedCutout
-        if (config.enableSubjectCutout && cut != null && !cut.isRecycled) {
-            drawCenterCropBitmap(canvas, cut, fullDst, kenBurns, colorFilter = null)
+        if (config.enableSubjectCutout && overrideCutoutFrame != null && !overrideCutoutFrame.isRecycled) {
+            drawPersonShadowAndCutout(
+                canvas = canvas,
+                cutout = overrideCutoutFrame,
+                dst = fullDst,
+                photoTransform = config.photoTransform,
+                kenBurnsScale = 1f,
+                photoColorFilter = baked.colorFilter,
+                glass = config.glass,
+            )
+        } else {
+            val cut = baked.gradedCutout
+            if (config.enableSubjectCutout && cut != null && !cut.isRecycled) {
+                drawCenterCropBitmap(canvas, cut, fullDst, kenBurns, colorFilter = null)
+            }
         }
 
         slots.forEachIndexed { idx, slot ->

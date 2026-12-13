@@ -72,6 +72,17 @@ enum class PosterShadowTone(val label: String) {
     WARM("Warm"),
 }
 
+enum class PosterEnhanceLevel(val label: String) {
+    OFF("Off"),
+    ENHANCE("Enhance"),
+    HD("HD 4x"),
+}
+
+enum class PosterCutQuality(val label: String, val shortEdgePx: Int) {
+    FAST("Fast", 384),
+    PRECISE("Precise", 512),
+}
+
 enum class PosterGlassPreset(val label: String) {
     CLEAR("Clear Glass"),
     MILK("Frosted Milk"),
@@ -294,7 +305,7 @@ data class PosterPhotoTransform(
     val cardLight: Float = 0.35f,
 ) {
     fun clamped(): PosterPhotoTransform = copy(
-        zoom = zoom.coerceIn(1.0f, 2.8f),
+        zoom = zoom.coerceIn(0.65f, 2.8f),
         panX = panX.coerceIn(-0.6f, 0.6f),
         panY = panY.coerceIn(-0.6f, 0.6f),
         rotationDeg = rotationDeg.coerceIn(-45f, 45f),
@@ -486,13 +497,15 @@ data class PosterCardSlot(
             panY: Float,
             rotationDeg: Float,
             scale: Float,
+            mirrored: Boolean = false,
         ): Pair<Float, Float> {
             val rad = Math.toRadians(rotationDeg.toDouble())
             val cosA = cos(rad).toFloat()
             val sinA = sin(rad).toFloat()
             val s = scale.coerceAtLeast(0.25f)
-            val dx = (panX * cosA - panY * sinA) * s
-            val dy = (panX * sinA + panY * cosA) * s
+            val mx = if (mirrored) -panX else panX
+            val dx = (mx * cosA - panY * sinA) * s
+            val dy = (mx * sinA + panY * cosA) * s
             return dx to dy
         }
     }
@@ -527,6 +540,8 @@ data class PosterConfig(
     val photoTransform: PosterPhotoTransform = PosterPhotoTransform(),
     val texts: List<PosterTextItem> = emptyList(),
     val stickers: List<PosterStickerItem> = emptyList(),
+    val enhanceLevel: PosterEnhanceLevel = PosterEnhanceLevel.OFF,
+    val cutQuality: PosterCutQuality = PosterCutQuality.PRECISE,
 ) {
     val tracks: List<Track>
         get() = slots.map { it.track }

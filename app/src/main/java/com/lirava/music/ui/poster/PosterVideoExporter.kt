@@ -448,7 +448,18 @@ object PosterVideoExporter {
                             runCatching { EglSurfaceFrameFeeder(inputSurface, outW, outH) }.getOrNull()
                         } else null
 
-                        val oesDecoder = if (isVideoBg && bgUri != null && eglFeeder != null) {
+                        val needsSoftwareVideoBgPass = isVideoBg && (
+                            config.enableSubjectCutout ||
+                                config.photoTransform.mirror ||
+                                config.photoTransform.fitToScreen ||
+                                kotlin.math.abs(config.photoTransform.zoom - 1f) > 0.02f ||
+                                kotlin.math.abs(config.photoTransform.panX) > 0.01f ||
+                                kotlin.math.abs(config.photoTransform.panY) > 0.01f ||
+                                kotlin.math.abs(config.photoTransform.rotationDeg) > 0.5f ||
+                                config.adjustments.blur > 0.05f
+                            )
+
+                        val oesDecoder = if (isVideoBg && !needsSoftwareVideoBgPass && bgUri != null && eglFeeder != null) {
                             runCatching {
                                 OesSequentialVideoDecoder(
                                     context = context,
@@ -468,16 +479,26 @@ object PosterVideoExporter {
                         } else null
 
                         val bgPlan = if (isVideoBg && oesDecoder == null) {
-                            computeVideoBgFramePlan(clipDurMs, bgVideoDurMs, fps)
+                            val basePlan = computeVideoBgFramePlan(clipDurMs, bgVideoDurMs, fps)
+                            if (config.enableSubjectCutout) {
+                                // Bound MODNet video cutout passes to smooth ~12fps unique buckets for fast export
+                                val cappedBuckets = basePlan.uniqueBuckets.coerceAtMost(
+                                    ((bgVideoDurMs / 1000.0) * 10.0).toInt().coerceIn(8, 120),
+                                )
+                                basePlan.copy(uniqueBuckets = cappedBuckets)
+                            } else {
+                                basePlan
+                            }
                         } else null
 
-                        val videoFrameCache = object : LinkedHashMap<Int, Pair<Bitmap?, Bitmap?>>(28, 0.75f, true) {
-                            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Pair<Bitmap?, Bitmap?>>?): Boolean {
+                        val videoFrameCache = object : LinkedHashMap<Int, Triple<Bitmap?, Bitmap?, Bitmap?>>(28, 0.75f, true) {
+                            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Triple<Bitmap?, Bitmap?, Bitmap?>>?): Boolean {
                                 val cap = bgPlan?.maxCachedFrames ?: 1
                                 val evict = size > cap
                                 if (evict) {
                                     eldest?.value?.first?.takeIf { !it.isRecycled }?.recycle()
                                     eldest?.value?.second?.takeIf { !it.isRecycled }?.recycle()
+                                    eldest?.value?.third?.takeIf { !it.isRecycled }?.recycle()
                                 }
                                 return evict
                             }
@@ -485,6 +506,7 @@ object PosterVideoExporter {
                         var lastDecodedBucket = -1
                         var lastRenderedVideoFrame: Bitmap? = null
                         var lastBlurredVideoFrame: Bitmap? = null
+                        var lastCutoutVideoFrame: Bitmap? = null
 
                         // Layered GPU compositing allocates tiny tight sub-bitmaps only around floating cards
                         val behindBounds = if (useLayeredGpu) {
@@ -633,6 +655,7 @@ object PosterVideoExporter {
                                 } else {
                                     var videoFrameBmp: Bitmap? = null
                                     var videoBlurBmp: Bitmap? = null
+                                    var videoCutoutBmp: Bitmap? = null
                                     if (videoRetriever != null && bgPlan != null && bgPlan.uniqueBuckets > 0) {
                                         val loopedMs = elapsedMs.toLong() % bgVideoDurMs
                                         val bucket = ((loopedMs * bgPlan.uniqueBuckets) / bgVideoDurMs)
@@ -641,14 +664,17 @@ object PosterVideoExporter {
                                         if (bucket == lastDecodedBucket && lastRenderedVideoFrame?.isRecycled == false) {
                                             videoFrameBmp = lastRenderedVideoFrame
                                             videoBlurBmp = lastBlurredVideoFrame?.takeIf { !it.isRecycled }
+                                            videoCutoutBmp = lastCutoutVideoFrame?.takeIf { !it.isRecycled }
                                         } else {
-                                            val cachedPair = if (bgPlan.useCache) videoFrameCache[bucket] else null
-                                            if (cachedPair != null && cachedPair.first?.isRecycled == false) {
+                                            val cachedTriple = if (bgPlan.useCache) videoFrameCache[bucket] else null
+                                            if (cachedTriple != null && cachedTriple.first?.isRecycled == false) {
                                                 lastDecodedBucket = bucket
-                                                lastRenderedVideoFrame = cachedPair.first
-                                                lastBlurredVideoFrame = cachedPair.second
-                                                videoFrameBmp = cachedPair.first
-                                                videoBlurBmp = cachedPair.second?.takeIf { !it.isRecycled }
+                                                lastRenderedVideoFrame = cachedTriple.first
+                                                lastBlurredVideoFrame = cachedTriple.second
+                                                lastCutoutVideoFrame = cachedTriple.third
+                                                videoFrameBmp = cachedTriple.first
+                                                videoBlurBmp = cachedTriple.second?.takeIf { !it.isRecycled }
+                                                videoCutoutBmp = cachedTriple.third?.takeIf { !it.isRecycled }
                                             } else {
                                                 val sampleUs = (bucket.toLong() * bgVideoDurMs * 1000L) / bgPlan.uniqueBuckets
                                                 val decoded = SubjectCutoutEngine.extractScaledFrame(
@@ -666,20 +692,45 @@ object PosterVideoExporter {
                                                     val blurred = if (config.cardTheme != PosterCardTheme.SOLID_GRAPHITE) {
                                                         runCatching { PosterRenderer.fastBoxBlur(decoded, radius = 10, maxDim = 180) }.getOrNull()
                                                     } else null
+                                                    val cutout = if (config.enableSubjectCutout) {
+                                                        runCatching {
+                                                            SubjectCutoutEngine.extractForegroundSubject(
+                                                                context = context,
+                                                                sourceBitmap = decoded,
+                                                                quality = PosterCutQuality.FAST,
+                                                            )
+                                                        }.getOrNull()
+                                                    } else null
+                                                    val effectiveBgBlur = maxOf(
+                                                        config.adjustments.blur,
+                                                        if (cutout != null) config.glass.depthOfField * 0.72f else 0f,
+                                                    )
+                                                    val finalFrame = if (effectiveBgBlur > 0.05f) {
+                                                        val rad = (effectiveBgBlur * 14f).toInt().coerceIn(2, 14)
+                                                        PosterRenderer.fastBoxBlur(decoded, radius = rad, maxDim = 720).also {
+                                                            if (it !== decoded) decoded.recycle()
+                                                        }
+                                                    } else {
+                                                        decoded
+                                                    }
                                                     if (bgPlan.useCache) {
-                                                        videoFrameCache[bucket] = decoded to blurred
+                                                        videoFrameCache[bucket] = Triple(finalFrame, blurred, cutout)
                                                     } else {
                                                         lastRenderedVideoFrame?.takeIf { !it.isRecycled }?.recycle()
                                                         lastBlurredVideoFrame?.takeIf { !it.isRecycled }?.recycle()
+                                                        lastCutoutVideoFrame?.takeIf { !it.isRecycled }?.recycle()
                                                     }
                                                     lastDecodedBucket = bucket
-                                                    lastRenderedVideoFrame = decoded
+                                                    lastRenderedVideoFrame = finalFrame
                                                     lastBlurredVideoFrame = blurred
-                                                    videoFrameBmp = decoded
+                                                    lastCutoutVideoFrame = cutout
+                                                    videoFrameBmp = finalFrame
                                                     videoBlurBmp = blurred
+                                                    videoCutoutBmp = cutout
                                                 } else {
                                                     videoFrameBmp = lastRenderedVideoFrame?.takeIf { !it.isRecycled }
                                                     videoBlurBmp = lastBlurredVideoFrame?.takeIf { !it.isRecycled }
+                                                    videoCutoutBmp = lastCutoutVideoFrame?.takeIf { !it.isRecycled }
                                                 }
                                             }
                                         }
@@ -696,6 +747,7 @@ object PosterVideoExporter {
                                             motionPhase = phase,
                                             overrideBgFrame = videoFrameBmp,
                                             overrideBlurredBgFrame = videoBlurBmp,
+                                            overrideCutoutFrame = videoCutoutBmp,
                                             animateMotion = true,
                                             clipProgress = clipProgress,
                                             skipBackgroundDraw = false,
@@ -718,6 +770,7 @@ object PosterVideoExporter {
                                                 motionPhase = phase,
                                                 overrideBgFrame = videoFrameBmp,
                                                 overrideBlurredBgFrame = videoBlurBmp,
+                                                overrideCutoutFrame = videoCutoutBmp,
                                                 animateMotion = true,
                                                 clipProgress = clipProgress,
                                                 scratch = cardScratch,
@@ -773,14 +826,16 @@ object PosterVideoExporter {
                             )
                         } finally {
                             if (bgPlan?.useCache == true) {
-                                videoFrameCache.values.forEach { (f, b) ->
+                                videoFrameCache.values.forEach { (f, b, c) ->
                                     if (f != null && !f.isRecycled) f.recycle()
                                     if (b != null && !b.isRecycled) b.recycle()
+                                    if (c != null && !c.isRecycled) c.recycle()
                                 }
                                 videoFrameCache.clear()
                             } else {
                                 lastRenderedVideoFrame?.takeIf { !it.isRecycled }?.recycle()
                                 lastBlurredVideoFrame?.takeIf { !it.isRecycled }?.recycle()
+                                lastCutoutVideoFrame?.takeIf { !it.isRecycled }?.recycle()
                             }
                             frameBitmap?.takeIf { !it.isRecycled }?.recycle()
                             behindSubBitmap?.takeIf { !it.isRecycled }?.recycle()

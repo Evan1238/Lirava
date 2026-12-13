@@ -13,6 +13,17 @@ data class ChangelogRelease(
 object LiravaChangelog {
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
+            version = "v2.5.0",
+            date = "2026-12-13",
+            headline = "ONNX Neural Poster Studio (MODNet + Real-ESRGAN) & Editor Fixes",
+            highlights = listOf(
+                "Upgraded Poster AI backend to on-device ONNX Runtime with MODNet Portrait Matting (Fast 384px & Precise 512px) for natural hair-strand cutouts on both photos and videos, with automatic ML Kit fallback.",
+                "Added on-device Real-ESRGAN 4x tiled photo enhancement (Off, Enhance, HD 4x) plus Portrait Depth Bokeh blurring behind sharp foreground subjects.",
+                "Fixed Poster Editor gestures: accurate rotated/mirrored drag tracking for cards, stickers, and measured text overlays; direct canvas pan/pinch for backdrops; full video backdrop transforms; and fixed photo zoom slider clamping.",
+                "Added full Bahasa Indonesia & English localization across Poster Studio while keeping signature Lirava multi-song cards, BitChord Best Part detection, 2-minute audio clips, and automatic Gallery saving.",
+            ),
+        ),
+        ChangelogRelease(
             version = "v2.4.0",
             date = "2026-12-13",
             headline = "Seamless AutoMix, Studio Poster Cutout & Apple Music Settings Polish",

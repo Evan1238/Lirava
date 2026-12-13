@@ -346,7 +346,31 @@ object SubjectCutoutEngine {
     }
 
     /**
-     * Studio-grade offline subject cutout pipeline:
+     * Primary neural foreground cutout entry point:
+     * 1. Runs on-device ONNX Runtime **MODNet Portrait Matting** (Apache-2.0) for continuous
+     *    hair-strand alpha matting at [quality] resolution (`FAST` 384px / `PRECISE` 512px).
+     * 2. Refines edges with Joint Guided Filtering + Anti-Halo Edge Color Decontamination.
+     * 3. Gracefully falls back to Google ML Kit Selfie Segmentation if ONNX is unavailable.
+     */
+    suspend fun extractForegroundSubject(
+        context: Context,
+        sourceBitmap: Bitmap,
+        quality: PosterCutQuality = PosterCutQuality.PRECISE,
+    ): Bitmap? {
+        if (sourceBitmap.isRecycled || sourceBitmap.width <= 4 || sourceBitmap.height <= 4) {
+            return null
+        }
+        val modnetResult = OnnxPosterAiEngine.extractModnetCutout(
+            context = context,
+            source = sourceBitmap,
+            quality = quality,
+        )
+        if (modnetResult != null) return modnetResult
+        return extractForegroundSubject(sourceBitmap)
+    }
+
+    /**
+     * Fallback 4-stage ML Kit studio matting pipeline:
      * 1. High-detail 768px ML Kit Selfie Segmentation raw probability mask
      * 2. Morphological speckle removal & interior hole closing
      * 3. O(N) Edge-Aware Guided Image Filter (He et al.) at up to 1024px against source RGB edges
@@ -360,9 +384,6 @@ object SubjectCutoutEngine {
         val segmenter = getOrCreateSegmenter() ?: return@withContext null
         var proxy: Bitmap? = null
         var ownedProxy = false
-        var guideBmp: Bitmap? = null
-        var ownedGuide = false
-        var alphaMask: Bitmap? = null
 
         try {
             val maxSide = max(sourceBitmap.width, sourceBitmap.height)
@@ -412,16 +433,53 @@ object SubjectCutoutEngine {
             // Skip cutout on pure landscapes where < 2% person pixels were detected
             if (foregroundCount < rawTotal / 50) return@withContext null
 
-            val cleanedProbs = cleanProbabilityMask(rawProbs, mw, mh)
+            buildRefinedCutoutFromFloatMask(
+                sourceBitmap = sourceBitmap,
+                rawMask = rawProbs,
+                maskW = mw,
+                maskH = mh,
+                isContinuousMatte = false,
+            )
+        } catch (_: Throwable) {
+            null
+        } finally {
+            if (ownedProxy && proxy != null && proxy !== sourceBitmap) {
+                runCatching { proxy.recycle() }
+            }
+        }
+    }
 
-            // Build high-res RGB guide bitmap (up to 1024px) for edge-aware guided matting
+    /**
+     * Shared edge-aware guided matting & anti-halo color decontamination stage used by both
+     * ONNX MODNet (`isContinuousMatte = true`, preserving delicate wispy hair transparency)
+     * and ML Kit Selfie Segmentation (`isContinuousMatte = false`).
+     */
+    internal fun buildRefinedCutoutFromFloatMask(
+        sourceBitmap: Bitmap,
+        rawMask: FloatArray,
+        maskW: Int,
+        maskH: Int,
+        isContinuousMatte: Boolean,
+    ): Bitmap? {
+        if (sourceBitmap.isRecycled || maskW <= 0 || maskH <= 0 || rawMask.size < maskW * maskH) return null
+        var guideBmp: Bitmap? = null
+        var ownedGuide = false
+        var alphaMask: Bitmap? = null
+        return try {
+            val cleanedProbs = if (isContinuousMatte) {
+                rawMask
+            } else {
+                cleanProbabilityMask(rawMask, maskW, maskH)
+            }
+
+            val maxSide = max(sourceBitmap.width, sourceBitmap.height)
             val matteMaxSide = 1024
             val gw: Int
             val gh: Int
             if (maxSide > matteMaxSide) {
                 val scale = matteMaxSide.toFloat() / maxSide.toFloat()
-                gw = (sourceBitmap.width * scale).roundToInt().coerceAtLeast(mw)
-                gh = (sourceBitmap.height * scale).roundToInt().coerceAtLeast(mh)
+                gw = (sourceBitmap.width * scale).roundToInt().coerceAtLeast(maskW)
+                gh = (sourceBitmap.height * scale).roundToInt().coerceAtLeast(maskH)
                 guideBmp = Bitmap.createScaledBitmap(sourceBitmap, gw, gh, true)
                 ownedGuide = guideBmp !== sourceBitmap
             } else {
@@ -444,31 +502,50 @@ object SubjectCutoutEngine {
                 val b = px and 0xFF
                 (0.299f * r + 0.587f * g + 0.114f * b) / 255f
             }
-            val upsampledRough = bilinearUpsampleMask(cleanedProbs, mw, mh, gw, gh)
-            val guidedRadius = (max(gw, gh) / 140).coerceIn(4, 8)
-            val refinedProbs = applyGuidedFilterMatte(
+            val upsampledRough = bilinearUpsampleMask(cleanedProbs, maskW, maskH, gw, gh)
+            val guidedRadius = if (isContinuousMatte) {
+                (max(gw, gh) / 220).coerceIn(3, 5)
+            } else {
+                (max(gw, gh) / 140).coerceIn(4, 8)
+            }
+            val guidedEps = if (isContinuousMatte) 0.0016f else 0.0022f
+            val guidedProbs = applyGuidedFilterMatte(
                 guideLuma = guideLuma,
                 roughAlpha = upsampledRough,
                 width = gw,
                 height = gh,
                 radius = guidedRadius,
-                eps = 0.0022f,
+                eps = guidedEps,
             )
+            // For continuous MODNet mattes, blend 65% guided snap + 35% direct MODNet matte
+            // to preserve translucent hair strands while sharpening hard clothing/shoulder contours.
+            val finalProbs = if (isContinuousMatte) {
+                FloatArray(gw * gh) { i ->
+                    (guidedProbs[i] * 0.65f + upsampledRough[i] * 0.35f).coerceIn(0f, 1f)
+                }
+            } else {
+                guidedProbs
+            }
 
-            // Fast path: when source fits within 1024px, composite & decontaminate directly in one pass
             if (gw == sourceBitmap.width && gh == sourceBitmap.height) {
                 for (i in guidePixels.indices) {
-                    val alpha = refineAlphaCurve(refinedProbs[i])
+                    val alpha = if (isContinuousMatte) {
+                        refineContinuousMatteCurve(finalProbs[i])
+                    } else {
+                        refineAlphaCurve(finalProbs[i])
+                    }
                     guidePixels[i] = (alpha shl 24) or (guidePixels[i] and 0x00FFFFFF)
                 }
                 decontaminateEdgeColors(guidePixels, gw, gh)
-                return@withContext Bitmap.createBitmap(guidePixels, gw, gh, Bitmap.Config.ARGB_8888)
+                return Bitmap.createBitmap(guidePixels, gw, gh, Bitmap.Config.ARGB_8888)
             }
 
-            // Full-res path (e.g. QHD 1440x2560): transfer crisp 1024px guided alpha matte via DST_IN
-            // and apply fast boundary-only color decontamination at full resolution
             val maskColors = IntArray(gw * gh) { i ->
-                val alpha = refineAlphaCurve(refinedProbs[i])
+                val alpha = if (isContinuousMatte) {
+                    refineContinuousMatteCurve(finalProbs[i])
+                } else {
+                    refineAlphaCurve(finalProbs[i])
+                }
                 (alpha shl 24) or 0x00FFFFFF
             }
             alphaMask = Bitmap.createBitmap(maskColors, gw, gh, Bitmap.Config.ARGB_8888)
@@ -486,9 +563,6 @@ object SubjectCutoutEngine {
         } catch (_: Throwable) {
             null
         } finally {
-            if (ownedProxy && proxy != null && proxy !== sourceBitmap) {
-                runCatching { proxy.recycle() }
-            }
             if (ownedGuide && guideBmp != null && guideBmp !== sourceBitmap) {
                 runCatching { guideBmp.recycle() }
             }
@@ -496,6 +570,19 @@ object SubjectCutoutEngine {
                 runCatching { alphaMask.recycle() }
             }
         }
+    }
+
+    /**
+     * Hair-preserving alpha response for continuous MODNet alpha mattes:
+     * crushes background haze (< 0.05) and solidifies dense interior (> 0.94) while keeping
+     * linear-smooth translucent hair/fur edges intact.
+     */
+    internal fun refineContinuousMatteCurve(matte: Float): Int {
+        val norm = ((matte - 0.05f) / 0.89f).coerceIn(0f, 1f)
+        // Mild S-curve blend (70% linear + 30% smoothstep) preserves wispy strands
+        val smooth = norm * norm * (3f - 2f * norm)
+        val blended = norm * 0.70f + smooth * 0.30f
+        return (blended * 255f + 0.5f).toInt().coerceIn(0, 255)
     }
 
     /**

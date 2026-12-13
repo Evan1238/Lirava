@@ -102,7 +102,7 @@ class Phase25AppleV2LaunchLyricsDownloadTest {
     @Test
     fun changelogLatestReleaseIsV240AndIconsCountIs17() {
         val latest = LiravaChangelog.releases.first()
-        assertEquals("v2.4.0", latest.version)
+        assertEquals("v2.5.0", latest.version)
         assertTrue(latest.headline.isNotBlank())
         assertTrue(latest.highlights.size >= 4)
         assertTrue(LiravaChangelog.releases.any { it.version == "v2.3.0" })

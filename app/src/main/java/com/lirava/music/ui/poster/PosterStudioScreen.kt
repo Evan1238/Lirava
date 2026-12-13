@@ -108,6 +108,8 @@ import com.lirava.music.designsystem.components.IosSwitch
 import com.lirava.music.designsystem.components.LocalCustomArtworks
 import com.lirava.music.designsystem.components.TrackArtwork
 import com.lirava.music.designsystem.components.bouncableClick
+import com.lirava.music.designsystem.theme.LocalIsIndonesian
+import com.lirava.music.designsystem.theme.tr
 import com.lirava.music.model.Track
 import com.lirava.music.model.formatDurationMs
 import com.lirava.music.playback.StreamQualityRouter
@@ -124,16 +126,16 @@ import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private enum class StudioDockTab(val label: String, val icon: ImageVector) {
-    PHOTO("Photo", Icons.Rounded.Image),
-    CARDS("Cards", Icons.Rounded.Layers),
-    CARD_STYLE("Card Style", Icons.Rounded.Style),
-    BG_STYLE("Background", Icons.Rounded.Wallpaper),
-    EFFECTS("Effects", Icons.Rounded.AutoFixHigh),
-    TEXT("Text", Icons.Rounded.TextFields),
-    STICKER("Stickers", Icons.Rounded.Star),
-    SONG("Audio", Icons.Rounded.MusicNote),
-    EXPORT("Export", Icons.Rounded.AspectRatio),
+private enum class StudioDockTab(val labelEn: String, val labelId: String, val icon: ImageVector) {
+    PHOTO("Photo", "Foto", Icons.Rounded.Image),
+    CARDS("Cards", "Kartu", Icons.Rounded.Layers),
+    CARD_STYLE("Glass", "Kaca", Icons.Rounded.Style),
+    BG_STYLE("Backdrop", "Latar", Icons.Rounded.Wallpaper),
+    EFFECTS("Effects", "Efek", Icons.Rounded.AutoFixHigh),
+    TEXT("Text", "Teks", Icons.Rounded.TextFields),
+    STICKER("Stickers", "Stiker", Icons.Rounded.Star),
+    SONG("Audio", "Audio", Icons.Rounded.MusicNote),
+    EXPORT("Export", "Ekspor", Icons.Rounded.AspectRatio),
 }
 
 private val StudioStageBg = Color(0xFF090A0D)
@@ -155,10 +157,10 @@ private val EditorialTextSwatches = listOf(
 )
 
 /**
- * Interactive Auvalys-matched 9-tab Dark Story Poster Studio:
- * - Zero-crash EXIF-aware photo & video decoder + ML Kit AI person cutout + ambient shadow
- * - Pinch, rotate, and drag 1-5 adaptive 3D acrylic glass player cards, custom texts, and cutout stickers
- * - 30fps GPU OES MP4 & QHD PNG export with automatic Gallery save and BitChord Best Part hook detection
+ * Interactive Lirava 9-tab Dark Story Poster Studio:
+ * - On-device ONNX Runtime neural backend: MODNet Portrait Matting + Real-ESRGAN 4x HD Enhance
+ * - Pinch, rotate, and drag 1-5 adaptive 3D chromatic liquid glass cards, custom texts, stickers, and backdrop
+ * - 30fps GPU OES / MODNet Video Cutout MP4 & QHD PNG export with Gallery auto-save and BitChord Best Part
  */
 @Composable
 fun PosterStudioScreen(
@@ -230,12 +232,17 @@ fun PosterStudioScreen(
     var statusNotice by remember { mutableStateOf<String?>(null) }
     var showSongPicker by remember { mutableStateOf(false) }
 
+    val isIndonesian = LocalIsIndonesian.current
+    var rawPreviewBgFrame by remember { mutableStateOf<Bitmap?>(null) }
     var previewBgFrame by remember { mutableStateOf<Bitmap?>(null) }
     var blurredPreviewBg by remember { mutableStateOf<Bitmap?>(null) }
     var cutoutBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var cachedCutoutPair by remember { mutableStateOf<Pair<Bitmap, Bitmap?>?>(null) }
+    var cachedCutoutKey by remember { mutableStateOf<Pair<Bitmap, PosterCutQuality>?>(null) }
+    var cachedCutoutBmp by remember { mutableStateOf<Bitmap?>(null) }
     var stickerBitmaps by remember { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
     var isLoadingMedia by remember { mutableStateOf(false) }
+    var isEnhancing by remember { mutableStateOf(false) }
+    var enhanceProgress by remember { mutableFloatStateOf(0f) }
     var isSegmenting by remember { mutableStateOf(false) }
     var cardTints by remember { mutableStateOf<Map<String, Color>>(emptyMap()) }
     val tintCache = remember { LinkedHashMap<String, Color>() }
@@ -406,10 +413,13 @@ fun PosterStudioScreen(
             config.backgroundUri
         }
         if (uriStr.isNullOrBlank()) {
+            rawPreviewBgFrame = null
             previewBgFrame = null
             cutoutBitmap = null
-            cachedCutoutPair = null
+            cachedCutoutKey = null
+            cachedCutoutBmp = null
             isSegmenting = false
+            isEnhancing = false
             return@LaunchedEffect
         }
         val uri = runCatching { Uri.parse(uriStr) }.getOrNull() ?: return@LaunchedEffect
@@ -419,15 +429,19 @@ fun PosterStudioScreen(
             if (isVid) {
                 val firstFrame = SubjectCutoutEngine.extractVideoFrame(context, uri, timeUs = 0L, maxDim = 1080)
                 if (firstFrame == null) {
+                    rawPreviewBgFrame = null
                     previewBgFrame = null
                     cutoutBitmap = null
-                    cachedCutoutPair = null
-                    statusNotice = "Failed to load background video"
+                    cachedCutoutKey = null
+                    cachedCutoutBmp = null
+                    statusNotice = if (isIndonesian) "Gagal memuat video latar" else "Failed to load background video"
                 } else {
-                    cachedCutoutPair = null
+                    cachedCutoutKey = null
+                    cachedCutoutBmp = null
                     cutoutBitmap = null
+                    rawPreviewBgFrame = firstFrame
                     previewBgFrame = firstFrame
-                    statusNotice = "Background video loaded"
+                    statusNotice = if (isIndonesian) "Video latar dimuat" else "Background video loaded"
                 }
             } else {
                 val rawBmp = if (uri.scheme?.lowercase() == "http" || uri.scheme?.lowercase() == "https") {
@@ -450,8 +464,10 @@ fun PosterStudioScreen(
                 } else {
                     rawBmp
                 }
-                cachedCutoutPair = null
+                cachedCutoutKey = null
+                cachedCutoutBmp = null
                 cutoutBitmap = null
+                rawPreviewBgFrame = finalBmp
                 previewBgFrame = finalBmp
             }
         } finally {
@@ -459,8 +475,43 @@ fun PosterStudioScreen(
         }
     }
 
-    // 2) Run ML Kit person depth cutout & cache per decoded background
-    LaunchedEffect(previewBgFrame, config.enableSubjectCutout, config.backgroundStyle) {
+    // 1.5) Optional on-device Real-ESRGAN neural photo super-resolution (Enhance / HD 4x)
+    LaunchedEffect(rawPreviewBgFrame, config.enhanceLevel, config.backgroundIsVideo, config.backgroundStyle, config.backgroundUri) {
+        val raw = rawPreviewBgFrame
+        if (raw == null ||
+            raw.isRecycled ||
+            config.backgroundIsVideo ||
+            config.backgroundStyle != PosterBackgroundStyle.ORIGINAL ||
+            config.enhanceLevel == PosterEnhanceLevel.OFF
+        ) {
+            previewBgFrame = raw
+            isEnhancing = false
+            enhanceProgress = 0f
+            return@LaunchedEffect
+        }
+        isEnhancing = true
+        enhanceProgress = 0.08f
+        try {
+            val sr = OnnxPosterAiEngine.enhancePhotoWithRealEsrgan(
+                context = context,
+                source = raw,
+                level = config.enhanceLevel,
+                cacheKey = config.backgroundUri,
+                onProgress = { p -> enhanceProgress = p },
+            )
+            previewBgFrame = sr ?: raw
+            statusNotice = if (sr != null) {
+                if (isIndonesian) "Foto ditingkatkan (${config.enhanceLevel.label})" else "Photo enhanced (${config.enhanceLevel.label})"
+            } else {
+                if (isIndonesian) "Menggunakan resolusi asli" else "Using original resolution"
+            }
+        } finally {
+            isEnhancing = false
+        }
+    }
+
+    // 2) Run ONNX MODNet portrait matting (with ML Kit fallback) & cache per background + quality
+    LaunchedEffect(previewBgFrame, config.enableSubjectCutout, config.backgroundStyle, config.cutQuality) {
         val src = previewBgFrame
         if (src == null ||
             src.isRecycled ||
@@ -471,21 +522,26 @@ fun PosterStudioScreen(
             isSegmenting = false
             return@LaunchedEffect
         }
-        val cached = cachedCutoutPair
-        if (cached != null && cached.first === src) {
-            cutoutBitmap = cached.second
+        val key = src to config.cutQuality
+        if (cachedCutoutKey == key) {
+            cutoutBitmap = cachedCutoutBmp
             isSegmenting = false
             return@LaunchedEffect
         }
         isSegmenting = true
-        val seg = SubjectCutoutEngine.extractForegroundSubject(src)
-        cachedCutoutPair = src to seg
+        val seg = SubjectCutoutEngine.extractForegroundSubject(context, src, config.cutQuality)
+        cachedCutoutKey = key
+        cachedCutoutBmp = seg
         cutoutBitmap = seg
         isSegmenting = false
-        statusNotice = if (seg != null) "3D subject detected" else "No foreground subject detected"
+        statusNotice = if (seg != null) {
+            if (isIndonesian) "Subjek AI 3D terdeteksi" else "3D AI subject detected"
+        } else {
+            if (isIndonesian) "Subjek depan tidak terdeteksi" else "No foreground subject detected"
+        }
     }
 
-    // 3) Decode photo stickers cleanly in background
+    // 3) Decode photo stickers cleanly in background with ONNX MODNet cutout
     val stickerKeys = remember(config.stickers) { config.stickers.map { it.uid to it.uri } }
     LaunchedEffect(stickerKeys) {
         val loaded = withContext(Dispatchers.IO) {
@@ -500,7 +556,9 @@ fun PosterStudioScreen(
                         SubjectCutoutEngine.decodeSafeOrientedBitmap(context, Uri.parse(uriStr), maxDim = 960)
                     }.getOrNull()
                     if (bmp != null) {
-                        val cut = runCatching { SubjectCutoutEngine.extractForegroundSubject(bmp) }.getOrNull()
+                        val cut = runCatching {
+                            SubjectCutoutEngine.extractForegroundSubject(context, bmp, config.cutQuality)
+                        }.getOrNull()
                         map[uid] = cut ?: bmp
                     }
                 }
@@ -586,14 +644,14 @@ fun PosterStudioScreen(
         contract = ActivityResultContracts.GetContent(),
     ) { uri ->
         if (uri != null) {
-            statusNotice = "Loading video..."
+            statusNotice = if (isIndonesian) "Memuat video..." else "Loading video..."
             pushConfig(
                 config.copy(
                     backgroundUri = uri.toString(),
                     backgroundIsVideo = true,
                     backgroundStyle = PosterBackgroundStyle.ORIGINAL,
                     mediaMode = PosterMediaMode.VIDEO,
-                    enableSubjectCutout = false,
+                    enhanceLevel = PosterEnhanceLevel.OFF,
                 ),
             )
         }
@@ -766,7 +824,7 @@ fun PosterStudioScreen(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        // Auvalys Top Action Bar: Back | Song Poster | Undo | Redo | Randomize | Save
+        // Lirava Top Action Bar: Back | Song Poster | Undo | Redo | Randomize | Save
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -783,7 +841,7 @@ fun PosterStudioScreen(
                     .bouncableClick { onBack() },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = StudioTextPrimary, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr("Back", "Kembali"), tint = StudioTextPrimary, modifier = Modifier.size(18.dp))
             }
 
             Column(
@@ -791,7 +849,7 @@ fun PosterStudioScreen(
                     .weight(1f)
                     .padding(start = 6.dp),
             ) {
-                Text("Song Poster", color = StudioTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(tr("Poster Studio", "Studio Poster"), color = StudioTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 Text(
                     text = statusNotice ?: "${config.mediaMode.label} · ${config.aspectRatio.label}",
                     color = StudioTextSecondary,
@@ -803,24 +861,24 @@ fun PosterStudioScreen(
 
             StudioIconBtn(
                 icon = Icons.AutoMirrored.Rounded.Undo,
-                desc = "Undo",
+                desc = tr("Undo", "Urungkan"),
                 enabled = undoStack.isNotEmpty(),
                 onClick = { undoConfig() },
             )
             StudioIconBtn(
                 icon = Icons.AutoMirrored.Rounded.Redo,
-                desc = "Redo",
+                desc = tr("Redo", "Ulangi"),
                 enabled = redoStack.isNotEmpty(),
                 onClick = { redoConfig() },
             )
             StudioIconBtn(
                 icon = Icons.Rounded.Shuffle,
-                desc = "Randomize",
+                desc = tr("Randomize", "Acak Desain"),
                 enabled = true,
                 onClick = {
                     val seed = System.currentTimeMillis() + shuffleSeed++
                     pushConfig(config.withShuffledDesign(seed))
-                    statusNotice = "Design randomized"
+                    statusNotice = if (isIndonesian) "Desain diacak" else "Design randomized"
                 },
             )
             Box(
@@ -830,7 +888,7 @@ fun PosterStudioScreen(
                     .bouncableClick(enabled = !isExporting) { exportPoster(share = false) }
                     .padding(horizontal = 11.dp, vertical = 7.dp),
             ) {
-                Text("Save", color = StudioStageBg, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(tr("Save", "Simpan"), color = StudioStageBg, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -915,12 +973,28 @@ fun PosterStudioScreen(
                         ).clamped()
                     }
                 },
+                onClearSelection = {
+                    selectedTrackId = null
+                    selectedTextUid = null
+                    selectedStickerUid = null
+                },
+                onTransformPhoto = { dxNorm, dyNorm, zoom, rotDelta ->
+                    val pt = config.photoTransform
+                    config = config.copy(
+                        photoTransform = pt.copy(
+                            panX = pt.panX + dxNorm,
+                            panY = pt.panY + dyNorm,
+                            zoom = pt.zoom * zoom,
+                            rotationDeg = pt.rotationDeg + rotDelta,
+                        ).clamped(),
+                    )
+                },
                 modifier = Modifier
                     .aspectRatio(aspectF)
                     .fillMaxSize(),
             )
 
-            if (isLoadingMedia || isSegmenting || isExporting) {
+            if (isLoadingMedia || isEnhancing || isSegmenting || isExporting) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -940,18 +1014,19 @@ fun PosterStudioScreen(
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = StudioTextPrimary)
                             Text(
                                 text = when {
-                                    isExporting -> statusNotice ?: "Exporting..."
-                                    isSegmenting -> "Detecting AI subject..."
-                                    else -> "Loading media..."
+                                    isExporting -> statusNotice ?: tr("Exporting...", "Mengekspor...")
+                                    isEnhancing -> tr("Enhancing HD photo (Real-ESRGAN)...", "Meningkatkan foto HD (Real-ESRGAN)...")
+                                    isSegmenting -> tr("Refining AI cutout (MODNet)...", "Memotong subjek AI (MODNet)...")
+                                    else -> tr("Loading media...", "Memuat media...")
                                 },
                                 color = StudioTextPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                             )
                         }
-                        if (isExporting) {
+                        if (isExporting || isEnhancing) {
                             LinearProgressIndicator(
-                                progress = { exportProgress },
+                                progress = { if (isExporting) exportProgress else enhanceProgress },
                                 modifier = Modifier
                                     .width(190.dp)
                                     .height(4.dp)
@@ -965,7 +1040,7 @@ fun PosterStudioScreen(
             }
         }
 
-        // Auvalys Bottom Studio Editor Dock
+        // Lirava Bottom Studio Editor Dock
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -984,6 +1059,7 @@ fun PosterStudioScreen(
             ) {
                 StudioDockTab.entries.forEach { tab ->
                     val active = tab == activeTab
+                    val tabLabel = tr(tab.labelEn, tab.labelId)
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
@@ -996,12 +1072,12 @@ fun PosterStudioScreen(
                     ) {
                         Icon(
                             imageVector = tab.icon,
-                            contentDescription = tab.label,
+                            contentDescription = tabLabel,
                             tint = if (active) StudioStageBg else StudioTextSecondary,
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
-                            text = tab.label,
+                            text = tabLabel,
                             color = if (active) StudioStageBg else StudioTextPrimary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1193,35 +1269,76 @@ private fun PhotoTabContent(
     onUpdateConfig: (PosterConfig) -> Unit,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-        StudioPill("Choose Photo", selected = false, icon = Icons.Rounded.PhotoLibrary, onClick = onPickPhoto)
-        StudioPill("Choose Video", selected = config.backgroundIsVideo, icon = Icons.Rounded.Videocam, onClick = onPickVideo)
+        StudioPill(tr("Choose Photo", "Pilih Foto"), selected = false, icon = Icons.Rounded.PhotoLibrary, onClick = onPickPhoto)
+        StudioPill(tr("Choose Video", "Pilih Video"), selected = config.backgroundIsVideo, icon = Icons.Rounded.Videocam, onClick = onPickVideo)
         if (config.backgroundUri != null) {
-            StudioPill("Clear Background", selected = false, icon = Icons.Rounded.Close, onClick = onClearMedia)
+            StudioPill(tr("Clear", "Hapus"), selected = false, icon = Icons.Rounded.Close, onClick = onClearMedia)
         }
     }
     val pt = config.photoTransform
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-        StudioPill("Fill Screen", selected = !pt.fitToScreen) {
+        StudioPill(tr("Fill Screen", "Penuhi Layar"), selected = !pt.fitToScreen) {
             onUpdateConfig(config.copy(photoTransform = pt.copy(fitToScreen = !pt.fitToScreen).clamped()))
         }
-        StudioPill("Mirror", selected = pt.mirror) {
+        StudioPill(tr("Mirror", "Cermin"), selected = pt.mirror) {
             onUpdateConfig(config.copy(photoTransform = pt.copy(mirror = !pt.mirror).clamped()))
         }
+        if (pt.zoom != 1f || pt.panX != 0f || pt.panY != 0f || pt.rotationDeg != 0f) {
+            StudioPill(tr("Reset Frame", "Reset Posisi"), selected = false) {
+                onUpdateConfig(config.copy(photoTransform = pt.copy(zoom = 1f, panX = 0f, panY = 0f, rotationDeg = 0f)))
+            }
+        }
     }
-    if (!config.backgroundIsVideo && config.backgroundStyle == PosterBackgroundStyle.ORIGINAL) {
+    if (!config.backgroundIsVideo && config.backgroundUri != null && config.backgroundStyle == PosterBackgroundStyle.ORIGINAL) {
+        Text(
+            tr("AI HD Photo Enhance (Real-ESRGAN)", "Peningkat Foto AI HD (Real-ESRGAN)"),
+            color = StudioTextSecondary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            PosterEnhanceLevel.entries.forEach { lvl ->
+                StudioPill(lvl.label, selected = config.enhanceLevel == lvl) {
+                    onUpdateConfig(config.copy(enhanceLevel = lvl))
+                }
+            }
+        }
+    }
+    if (config.backgroundStyle == PosterBackgroundStyle.ORIGINAL) {
         StudioSwitchRow(
-            label = "AI Subject in Front of Cards (3D Depth)",
+            label = tr("AI Subject in Front of Cards (MODNet 3D)", "Subjek AI di Depan Kartu (MODNet 3D)"),
             checked = config.enableSubjectCutout,
             onCheckedChange = { onUpdateConfig(config.copy(enableSubjectCutout = it)) },
         )
+        if (config.enableSubjectCutout) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                PosterCutQuality.entries.forEach { q ->
+                    val label = when (q) {
+                        PosterCutQuality.FAST -> tr("Cutout: Fast", "Potong: Cepat")
+                        PosterCutQuality.PRECISE -> tr("Cutout: Precise", "Potong: Presisi")
+                    }
+                    StudioPill(label, selected = config.cutQuality == q) {
+                        onUpdateConfig(config.copy(cutQuality = q))
+                    }
+                }
+            }
+            StudioSlider(
+                tr("Portrait Depth Bokeh", "Bokeh Kedalaman Potret"),
+                config.glass.depthOfField,
+                0f..1f,
+                "${(config.glass.depthOfField * 100).roundToInt()}%",
+            ) { v ->
+                onUpdateConfig(config.copy(glass = config.glass.copy(depthOfField = v).clamped()))
+            }
+        }
     }
-    StudioSlider("Photo Zoom", pt.zoom, 0.6f..2.2f, "${(pt.zoom * 100).roundToInt()}%") {
+    StudioSlider(tr("Photo Zoom", "Zoom Foto"), pt.zoom, 0.65f..2.6f, "${(pt.zoom * 100).roundToInt()}%") {
         onUpdateConfig(config.copy(photoTransform = pt.copy(zoom = it).clamped()))
     }
-    StudioSlider("Photo Rotation", pt.rotationDeg, -30f..30f, "${pt.rotationDeg.roundToInt()}°") {
+    StudioSlider(tr("Photo Rotation", "Rotasi Foto"), pt.rotationDeg, -35f..35f, "${pt.rotationDeg.roundToInt()}°") {
         onUpdateConfig(config.copy(photoTransform = pt.copy(rotationDeg = it).clamped()))
     }
-    StudioSlider("Cover Backlight", pt.cardLight, 0f..1f, "${(pt.cardLight * 100).roundToInt()}%") {
+    StudioSlider(tr("Cover Backlight", "Cahaya Latar Cover"), pt.cardLight, 0f..1f, "${(pt.cardLight * 100).roundToInt()}%") {
         onUpdateConfig(config.copy(photoTransform = pt.copy(cardLight = it).clamped()))
     }
 }
@@ -1676,15 +1793,21 @@ private fun ExportTabContent(
         }
     }
     StudioSwitchRow(
-        label = "Show Lirava Watermark",
+        label = tr("Show Lirava Watermark", "Tampilkan Watermark Lirava"),
         checked = config.showWatermark,
         onCheckedChange = { onUpdateConfig(config.copy(showWatermark = it)) },
     )
     val expInfo = if (config.mediaMode == PosterMediaMode.PHOTO) {
         val (w, h) = PosterRenderer.photoExportDimensions(config.aspectRatio)
-        "QHD PNG ($w×$h) · Automatically saves to Pictures/Lirava Posters"
+        tr(
+            "QHD PNG ($w×$h) · Automatically saves to Pictures/Lirava Posters",
+            "QHD PNG ($w×$h) · Otomatis tersimpan ke Pictures/Lirava Posters",
+        )
     } else {
-        "MP4 1080p 30fps GPU · Automatically saves to Movies/Lirava Posters"
+        tr(
+            "MP4 1080p 30fps GPU · Automatically saves to Movies/Lirava Posters",
+            "MP4 1080p 30fps GPU · Otomatis tersimpan ke Movies/Lirava Posters",
+        )
     }
     Text(expInfo, color = StudioTextSecondary, fontSize = 11.sp)
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1700,7 +1823,11 @@ private fun ExportTabContent(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Rounded.Download, contentDescription = null, tint = StudioStageBg, modifier = Modifier.size(16.dp))
                 Text(
-                    text = if (config.mediaMode == PosterMediaMode.PHOTO) "Save to Gallery" else "Export Video to Gallery",
+                    text = if (config.mediaMode == PosterMediaMode.PHOTO) {
+                        tr("Save to Gallery", "Simpan ke Galeri")
+                    } else {
+                        tr("Export Video to Gallery", "Ekspor Video ke Galeri")
+                    },
                     color = StudioStageBg,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
@@ -1717,8 +1844,8 @@ private fun ExportTabContent(
             contentAlignment = Alignment.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Icon(Icons.Rounded.Share, contentDescription = "Share", tint = StudioTextPrimary, modifier = Modifier.size(15.dp))
-                Text("Share", color = StudioTextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Rounded.Share, contentDescription = tr("Share", "Bagikan"), tint = StudioTextPrimary, modifier = Modifier.size(15.dp))
+                Text(tr("Share", "Bagikan"), color = StudioTextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }

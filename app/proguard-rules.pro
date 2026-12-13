@@ -3,6 +3,10 @@
 # Native JNI & JavaScript runtime
 -keep class com.dokar.quickjs.** { *; }
 
+# ONNX Runtime Android JNI (MODNet portrait matting & Real-ESRGAN HD enhance)
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+
 # InnerTubeX serialized API models
 -keep class com.metrolist.innertubex.models.** { *; }
 -keepclassmembers class * {
